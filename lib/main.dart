@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:school_nx_pro/provider/auth_provider.dart';
 import 'package:school_nx_pro/provider/employee_attendance_provider.dart';
+import 'package:school_nx_pro/provider/employee_dashboard_provider.dart';
 import 'package:school_nx_pro/provider/holiday_provider.dart';
 import 'package:school_nx_pro/provider/homework_provider.dart';
 import 'package:school_nx_pro/provider/parent_homework_provider.dart';
@@ -56,6 +57,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (context) => ResultProvider()),
         ChangeNotifierProvider(create: (context) => ParentDashboardProvider()),
         ChangeNotifierProvider(create: (context) => EmployeeAttendanceProvider()),
+        ChangeNotifierProvider(create: (_) => EmployeeDashboardProvider()),
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,

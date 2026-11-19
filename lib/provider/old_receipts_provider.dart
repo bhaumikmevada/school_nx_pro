@@ -25,7 +25,7 @@ class OldReceiptsProvider extends ChangeNotifier {
       notifyListeners();
       return getOldReceiptsList.length;
     } catch (e, s) {
-      scaffoldMessage(message: "Something went wrong");
+      // scaffoldMessage(message: "Something went wrong");
       log(e.toString(), name: 'error getOldReceipts', stackTrace: s);
     }
     return 0;

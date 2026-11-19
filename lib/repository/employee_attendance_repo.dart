@@ -72,6 +72,7 @@ class EmployeeAttendanceRepo extends BaseRepository {
         '?courseId=$courseId&sectionId=$sectionId&mediumId=$mediumId&streamId=$streamId&subStreamId=$subStreamId';
     final response = await getHttp(api: ApiUrls.studentInCSMSS + params,token: true);
     log(response.body, name: 'response getStudentsForAttendenceApi');
+    debugPrint("attendance url : ${ApiUrls.studentInCSMSS + params}");
     return json.decode(response.body);
   }
 
@@ -108,10 +109,13 @@ class EmployeeAttendanceRepo extends BaseRepository {
     }).toList();
 
     debugPrint("submitStudentAttendence data : $updatedData");
+    final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
+    debugPrint("submitStudentAttendence token : $token");
 
     final response = await newPostHttp(
       api: url,
-      data: updatedData,token: true
+      data: updatedData,token: true,
+
     );
 
     log(response.body, name: 'response submitStudentAttendence');

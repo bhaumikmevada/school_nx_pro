@@ -111,25 +111,25 @@ class MonthlySummary {
 
 class EventsDatum {
   int eventId;
-  String eventTitle;
-  String eventDate;
+  String eventName;
+  // String eventDate;
 
   EventsDatum({
     required this.eventId,
-    required this.eventTitle,
-    required this.eventDate,
+    required this.eventName,
+    // required this.eventDate,
   });
 
   factory EventsDatum.fromJson(Map<String, dynamic> json) => EventsDatum(
     eventId: json["eventId"],
-    eventTitle: json["eventTitle"],
-    eventDate: json["eventDate"],
+    eventName: json["eventName"],
+    // eventDate: json["eventDate"],
   );
 
   Map<String, dynamic> toJson() => {
     "eventId": eventId,
-    "eventTitle": eventTitle,
-    "eventDate": eventDate,
+    "eventTitle": eventName,
+    // "eventDate": eventDate,
   };
 }
 

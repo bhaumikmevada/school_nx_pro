@@ -27,6 +27,7 @@ class ParentDashboardRepo extends BaseRepository {
           api: "${ApiUrls.dashboard}?studentId=$studentId&instituteId=$instituteId",
         token: true
       );
+      debugPrint("dashboard student url : ${ApiUrls.dashboard}?studentId=$studentId&instituteId=$instituteId}");
       log(response.body, name: 'response getStudentDetailsAPI');
 
       if (response.statusCode == 200) {
@@ -63,8 +64,10 @@ class ParentDashboardRepo extends BaseRepository {
 
     final url = "${ApiUrls.baseUrl}school-fees/process-payment/${studentId}"
         "?sessionYear=${sessionYear}&paymentAmount=$formattedAmount";
+    debugPrint("Add Payment Student Fees : $url");
     final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
 
+    debugPrint("Add Payment token : $token");
     final response = await http.post(
       Uri.parse(url),
       headers: {

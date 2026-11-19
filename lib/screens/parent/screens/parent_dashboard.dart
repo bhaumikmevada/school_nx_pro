@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:developer';
-import 'dart:math' hide log;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:payu_checkoutpro_flutter/PayUConstantKeys.dart';
@@ -107,34 +106,28 @@ class _ParentDashboardState extends State<ParentDashboard>
   String? _cachedStudentId;
   int? _cachedChildrenLength;
 
-  // PayU CheckoutPro SDK instance
   late PayUCheckoutProFlutter _payUCheckoutPro;
 
-  // Payment ke dauraan current context/amount/name track karne ke liye,
-  // taaki PayU ke callbacks (jo alag se aate hain) unhe use kar sake.
-  BuildContext? _paymentContext;
-  double _paymentAmount = 0;
+  String _paymentTxnId = '';
+
+  bool _isStartingPayment = false;
+
+  bool _isConfirming = false;
 
   @override
   void initState() {
     super.initState();
-    // Initialize providers immediately
     parentDashboardProvider = Provider.of<ParentDashboardProvider>(context, listen: false);
     holidayProvider = Provider.of<HolidayProviders>(context, listen: false);
     homeworkProvider = Provider.of<HomeworkProviders>(context, listen: false);
     schoolCircularProvider = Provider.of<SchoolCircularProvider>(context, listen: false);
 
-    // PayU Checkout Pro ko current class ke reference (this) ke saath init karo
     _payUCheckoutPro = PayUCheckoutProFlutter(this);
 
-    // Load data asynchronously without blocking UI
     _initializeData();
-
-
-
   }
+
   Map<String, dynamic>? _getMatchingChild() {
-    // Only recalculate if studentId or children list changed
     final childrenLength = widget.children.length;
     if (_cachedStudentId != studentId ||
         _cachedMatchingChild == null ||
@@ -147,7 +140,6 @@ class _ParentDashboardState extends State<ParentDashboard>
         _cachedStudentId = studentId;
         _cachedChildrenLength = childrenLength;
 
-        // If empty map, set to null
         if (_cachedMatchingChild != null && _cachedMatchingChild!.isEmpty) {
           _cachedMatchingChild = null;
         }
@@ -157,26 +149,21 @@ class _ParentDashboardState extends State<ParentDashboard>
     }
     return _cachedMatchingChild;
   }
-  // Optimized: Load data in background, show UI immediately
+
   Future<void> _initializeData() async {
-    // Get studentId first (fast - from SharedPreferences)
     studentId = await MySharedPreferences.instance.getStringValue('studentId') ?? '';
 
-    // Load cached events immediately (if available)
     _loadCachedEvents();
 
-    // Show UI immediately with cached data (if available from providers)
     if (mounted) {
       setState(() {
         loading = false;
       });
     }
 
-    // Load fresh data in background (non-blocking)
     _loadDataInBackground();
   }
 
-  // Load cached events from SharedPreferences for instant display
   Future<void> _loadCachedEvents() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -196,13 +183,10 @@ class _ParentDashboardState extends State<ParentDashboard>
     }
   }
 
-  // Load all data in parallel without blocking UI
   Future<void> _loadDataInBackground() async {
     try {
-      // Load all data in parallel for faster performance
       await Future.wait([
         parentDashboardProvider.getStudentDetails(),
-        // holidayProvider.getHoliday(studentId),
         homeworkProvider.fetchHomework(studentId),
         // schoolCircularProvider.getSchoolCircular(),
         // _loadEventData(),
@@ -344,7 +328,6 @@ class _ParentDashboardState extends State<ParentDashboard>
   }
 
   Future<void> refreshDashboard() async {
-    // Refresh all data in parallel
     // await Future.wait([
     //   parentDashboardProvider.getStudentDetails(),
     //   holidayProvider.getHoliday(),
@@ -543,13 +526,13 @@ class _ParentDashboardState extends State<ParentDashboard>
                               CustomText.TextMedium(
                                 "Fin. Year : ",
                                 fontSize: 14.0,
-                                color: Colors.white, // Keep white for header contrast
+                                color: Colors.white,
                               ),
                               const SizedBox(width: 7),
                               CustomText.TextMedium(
                                 financialYear,
                                 fontSize: 14.0,
-                                color: Colors.white, // Keep white for header contrast
+                                color: Colors.white,
                               ),
 
                             ],
@@ -559,7 +542,7 @@ class _ParentDashboardState extends State<ParentDashboard>
                           CustomText.TextMedium(
                             "Date : $formattedDate",
                             fontSize: 12.0,
-                            color: Colors.white, // Keep white for header contrast
+                            color: Colors.white,
                           ),
                         ],
                       ),
@@ -785,16 +768,16 @@ class _ParentDashboardState extends State<ParentDashboard>
                         CustomText.TextMedium(
                           employee,
                           fontSize: 14.0,
-                          color: AppColors.blackColor, // Dynamic text color
+                          color: AppColors.blackColor,
                         ),
 
                         Switch(
                           activeColor: AppColors.blue,
                           value: isParent,
                           onChanged: (value) async {
-                            // value is true when switching to Parent, false when switching to Employee
+
                             if (value) {
-                              // Switching to Parent role
+
                               final success = await authProvider.switchRole(context,'parent');
                               debugPrint("success parent : $success");
 
@@ -1476,11 +1459,9 @@ class _ParentDashboardState extends State<ParentDashboard>
                     debugPrint("Student Details : ${student.studentDetails?.profileData}");
 
                     showFeesPaymentPopup(
-                        context,
-                        provider,
-                        ""
-                      // "${student.studentDetails?.feeData.remainingAmount.toString()}",
-                      // student.studentDetails?.totalDue.remainingAmount.toString()
+                      context,
+                      provider,
+                      student.studentDetails?.feeData.remainingAmount.toString() ?? "0",
                     );
                   },
                   child: Container(
@@ -1643,82 +1624,201 @@ class _ParentDashboardState extends State<ParentDashboard>
     );
   }
 
-  String _generatePayUTxnId() {
-    final rand = Random();
-    return 'TXN${DateTime.now().millisecondsSinceEpoch}${rand.nextInt(9999)}';
+  Future<Map<String, String>> _authHeaders() async {
+    final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+      'X-Student-Id': studentId,
+    };
   }
 
+  Map<String, dynamic>? _decodeJson(String body) {
+    try {
+      final start = body.indexOf('{');
+      final d = jsonDecode(start >= 0 ? body.substring(start) : body);
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _createOrder(
+      double amount, {
+        String studentName = '',
+        String email = '',
+        String phone = '',
+      }) async {
+    const fallback = 'Unable to start payment. Please try again.';
+    try {
+      final res = await http
+          .post(
+        Uri.parse(payUCreateOrderApiUrl),
+        headers: await _authHeaders(),
+        body: jsonEncode({
+          'amount': amount.toStringAsFixed(2),
+          'studentId': studentId,
+          'studentName': studentName,
+          'email': email,
+          'phone': phone,
+        }),
+      )
+          .timeout(const Duration(seconds: 20));
+
+      debugPrint("create_order res : ${res.statusCode} - ${res.body}");
+      final data = _decodeJson(res.body);
+
+      if ((res.statusCode == 200 || res.statusCode == 201) &&
+          data != null &&
+          data['success'] == true &&
+          data['sdk'] is Map &&
+          (data['txnId']?.toString().isNotEmpty ?? false)) {
+        return {
+          'ok': true,
+          'txnId': data['txnId'].toString(),
+          'sdk': Map<String, dynamic>.from(data['sdk'] as Map),
+        };
+      }
+      return {'ok': false, 'message': data?['message']?.toString() ?? fallback};
+    } catch (e, stackTrace) {
+      log("createOrder error: $e", name: '_createOrder');
+      log(stackTrace.toString(), name: '_createOrder stack');
+      return {'ok': false, 'message': fallback};
+    }
+  }
+
+  Future<Map<String, dynamic>?> _confirmPayment(String txnId) async {
+    try {
+      final res = await http
+          .post(
+        Uri.parse(payUConfirmApiUrl), // = .../api/confirm.php
+        headers: await _authHeaders(),
+        body: jsonEncode({'txnId': txnId}),
+      )
+          .timeout(const Duration(seconds: 30));
+
+      debugPrint("confirm res : ${res.statusCode} ${res.body}");
+      if (res.statusCode != 200) return null;
+
+      final data = _decodeJson(res.body);
+      if (data == null || data['success'] != true) return null;
+      return {
+        'status': data['status']?.toString() ?? 'unknown',
+        'feeRecorded': data['feeRecorded'] == true,
+        'verified': data['verified'] == true,
+      };
+    } catch (e, stackTrace) {
+      log("confirmPayment error: $e", name: '_confirmPayment');
+      log(stackTrace.toString(), name: '_confirmPayment stack');
+      return null;
+    }
+  }
+
+  Future<void> _confirmAndRefresh({
+    bool retry = true,
+    String fallbackMessage = "Payment status is being verified.",
+  }) async {
+    final txnId = _paymentTxnId;
+    if (txnId.isEmpty || _isConfirming) return;
+    _isConfirming = true;
+
+    try {
+      Map<String, dynamic>? result;
+      final attempts = retry ? 4 : 1;
+      for (var i = 0; i < attempts; i++) {
+        result = await _confirmPayment(txnId);
+        final st = result?['status'];
+        final done = result != null &&
+            result['verified'] == true &&
+            (st == 'success' || st == 'failed' || st == 'flagged');
+        if (done) break;
+        if (i < attempts - 1) await Future.delayed(const Duration(seconds: 4));
+      }
+
+      final status = result?['status'];
+      if (status == 'success') {
+        scaffoldMessage(message: "Payment Successful");
+      } else if (status == 'failed') {
+        scaffoldMessage(message: "Payment Failed");
+      } else if (status == 'flagged') {
+        scaffoldMessage(
+          message: "Payment received but under review. Please contact the school office.",
+        );
+      } else {
+        scaffoldMessage(message: fallbackMessage);
+      }
+
+      await parentDashboardProvider.getStudentDetails();
+      if (mounted) setState(() {});
+    } catch (e, stackTrace) {
+      log("confirmAndRefresh error: $e", name: '_confirmAndRefresh');
+      log(stackTrace.toString(), name: '_confirmAndRefresh stack');
+    } finally {
+      _isConfirming = false;
+      _paymentTxnId = '';
+    }
+  }
 
   Future<void> _processPayment(
       BuildContext context,
       ParentDashboardProvider provider,
       String amount,
       ) async {
+    if (_isStartingPayment) return;
+
     final parsedAmount = double.tryParse(amount) ?? 0;
     if (parsedAmount <= 0) {
       scaffoldMessage(message: "Please enter a valid amount");
       return;
     }
 
-    final matchingChild = _getMatchingChild();
-
-    // ---------- Safe values (empty nahi jane dena) ----------
-    String studentName = provider.studentDetails?.profileData.name?.toString().trim() ??
-        matchingChild?["studentName"]?.toString().trim() ??
-        "";
-
-    if (studentName.isEmpty) {
-      studentName = "Student"; // fallback
-    }
-
-    String studentEmail = matchingChild?["email"]?.toString().trim() ?? "";
-    if (studentEmail.isEmpty) {
-      studentEmail = "parent@example.com";
-    }
-
-    String studentPhone = matchingChild?["phone"]?.toString().trim() ?? "";
-    if (studentPhone.isEmpty || studentPhone.length < 10) {
-      studentPhone = "9999999999";
-    }
-
-    _paymentContext = context;
-    _paymentAmount = parsedAmount;
-
-    final txnId = _generatePayUTxnId(); // max 25 chars, no special chars
-
-    // ---------- CRITICAL: Environment must be "1" or "0" only ----------
-    const String environment = "1"; // 1 = Test/Staging, 0 = Production
-
-    final Map<String, dynamic> payUPaymentParams = {
-      PayUPaymentParamKey.key: payUMerchantKey,                 // merchant key
-      PayUPaymentParamKey.amount: parsedAmount.toStringAsFixed(2),
-      PayUPaymentParamKey.productInfo: "School Fees",
-      PayUPaymentParamKey.firstName: studentName,                // ab empty nahi jayega
-      PayUPaymentParamKey.email: studentEmail,
-      PayUPaymentParamKey.phone: studentPhone,
-      PayUPaymentParamKey.transactionId: txnId,
-      PayUPaymentParamKey.environment: payUEnvironment,              // "1" only
-      PayUPaymentParamKey.android_surl: payUAndroidSurl,
-      PayUPaymentParamKey.android_furl: payUAndroidFurl,
-      PayUPaymentParamKey.ios_surl: payUIosSurl,
-      PayUPaymentParamKey.ios_furl: payUIosFurl,
-      PayUPaymentParamKey.userCredential: "$payUMerchantKey:$studentEmail",
-    };
-
-    final Map<String, dynamic> payUCheckoutProConfig = {
-      PayUCheckoutProConfigKeys.merchantName: "School Fees",
-      PayUCheckoutProConfigKeys.merchantLogo: "",
-      PayUCheckoutProConfigKeys.primaryColor: "#512DA8",
-      PayUCheckoutProConfigKeys.showExitConfirmationOnCheckoutScreen: true,
-      PayUCheckoutProConfigKeys.showExitConfirmationOnPaymentScreen: true,
-    };
-
-    // Debug ke liye print kar lo
-    print("===== PayU Params =====");
-    print(payUPaymentParams);
-    print("=======================");
+    _isStartingPayment = true;
 
     try {
+      final child = _getMatchingChild();
+      final order = await _createOrder(
+        parsedAmount,
+        studentName: provider.studentDetails?.profileData.name?.toString().trim().isNotEmpty == true
+            ? provider.studentDetails!.profileData.name.toString().trim()
+            : (child?["studentName"]?.toString() ?? ''),
+        email: child?["email"]?.toString() ?? '',
+        phone: child?["phone"]?.toString() ?? '',
+      );
+      if (order['ok'] != true) {
+        scaffoldMessage(message: order['message'].toString());
+        return;
+      }
+
+      final Map<String, dynamic> sdk = order['sdk'] as Map<String, dynamic>;
+      _paymentTxnId = order['txnId'].toString();
+      _isConfirming = false;
+
+      final Map<String, dynamic> payUPaymentParams = {
+        PayUPaymentParamKey.key: sdk['key'],
+        PayUPaymentParamKey.amount: sdk['amount'],
+        PayUPaymentParamKey.productInfo: sdk['productinfo'],
+        PayUPaymentParamKey.firstName: sdk['firstname'],
+        PayUPaymentParamKey.email: sdk['email'],
+        PayUPaymentParamKey.phone: sdk['phone'],
+        PayUPaymentParamKey.transactionId: sdk['txnid'],
+        PayUPaymentParamKey.environment: sdk['environment'], // "1" = test, "0" = live
+        PayUPaymentParamKey.android_surl: sdk['surl'],
+        PayUPaymentParamKey.android_furl: sdk['furl'],
+        PayUPaymentParamKey.ios_surl: sdk['surl'],
+        PayUPaymentParamKey.ios_furl: sdk['furl'],
+        PayUPaymentParamKey.userCredential:
+        "${sdk['key']}:${studentId.isNotEmpty ? studentId : 'guest'}",
+      };
+
+      final Map<String, dynamic> payUCheckoutProConfig = {
+        PayUCheckoutProConfigKeys.merchantName: "School Fees",
+        PayUCheckoutProConfigKeys.merchantLogo: "",
+        PayUCheckoutProConfigKeys.primaryColor: "#512DA8",
+        PayUCheckoutProConfigKeys.showExitConfirmationOnCheckoutScreen: true,
+        PayUCheckoutProConfigKeys.showExitConfirmationOnPaymentScreen: true,
+      };
+
       _payUCheckoutPro.openCheckoutScreen(
         payUPaymentParams: payUPaymentParams,
         payUCheckoutProConfig: payUCheckoutProConfig,
@@ -1727,42 +1827,47 @@ class _ParentDashboardState extends State<ParentDashboard>
       log("PayU checkout open failed: $e", name: '_processPayment');
       log(stackTrace.toString(), name: '_processPayment stack');
       scaffoldMessage(message: "Unable to start payment. Please try again.");
+    } finally {
+      _isStartingPayment = false;
     }
   }
 
   // -----------------------------------------------------------------
   // PayUCheckoutProProtocol callbacks
   // -----------------------------------------------------------------
-
-  /// PayU SDK ye method call karta hai jab usse payment hash chahiye.
-  /// Hash yahan generate NAHI karte — apne Laravel backend ko call karke
-  /// SHA512 hash generate karvate hain, jaha SALT securely stored hai.
   @override
   void generateHash(Map response) async {
+    final hashName = response['hashName'];
     try {
-      final hashName = response['hashName'];
-      final hashString = response['hashString'];
-      final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
-      final res = await http.post(
+      final res = await http
+          .post(
         Uri.parse(payUHashGenerationApiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: await _authHeaders(),
         body: jsonEncode({
           'hashName': hashName,
-          'hashString': hashString,
+          'hashString': response['hashString'],
+          'hashType': response['hashType'],
+          'postSalt': response['postSalt'],
         }),
-      );
+      )
+          .timeout(const Duration(seconds: 20));
 
-      debugPrint("res : ${res.body}");
+      debugPrint("hash res : ${res.statusCode} (${hashName})");
 
       String generatedHash = '';
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        generatedHash = data['hash'] ?? '';
+        final data = _decodeJson(res.body);
+        generatedHash = data?['hash']?.toString() ?? '';
       } else {
         log("Hash API failed: ${res.statusCode} ${res.body}", name: 'generateHash');
+      }
+
+      if (generatedHash.isEmpty) {
+        log("Empty hash for $hashName", name: 'generateHash');
+        if (hashName == 'payment') {
+          scaffoldMessage(message: "Payment could not be initiated. Please try again.");
+        }
+        return;
       }
 
       final Map<String, String> hashResponse = {hashName: generatedHash};
@@ -1770,65 +1875,37 @@ class _ParentDashboardState extends State<ParentDashboard>
     } catch (e, stackTrace) {
       log("generateHash error: $e", name: 'generateHash');
       log(stackTrace.toString(), name: 'generateHash stack');
-      scaffoldMessage(message: "Payment could not be initiated. Please try again.");
+      if (hashName == 'payment') {
+        scaffoldMessage(message: "Payment could not be initiated. Please try again.");
+      }
     }
   }
 
   @override
-  void onPaymentSuccess(dynamic response) async {
-    debugPrint("onPaymentSuccess response : $response");
-
-    final provider = parentDashboardProvider;
-    final studentName = provider.studentDetails?.profileData.name ?? "Student";
-    final transactionId = "TXN${DateTime.now().millisecondsSinceEpoch}";
-
-    // await generateFeeReceipt(
-    //   studentName: studentName,
-    //   amount: _paymentAmount,
-    //   transactionId: transactionId,
-    //   paymentMode: "PayU",
-    //   paymentDate: DateTime.now(),
-    // );
-    debugPrint("payment success response : $response");
-    scaffoldMessage(message: "Payment Successful");
-    String? paymentUrl;
-
-    try {
-      paymentUrl = await provider.addPayment(
-        paymentAmount: _paymentAmount.toString(),
-        paymentMethod: "PayU",
-      );
-
-
-    } catch (e, stackTrace) {
-      log("Payment processing failed: $e", name: '_processPayment');
-      log(stackTrace.toString(), name: '_processPayment stack');
-      scaffoldMessage(message: "Unable to start payment. Please try again.");
-    } finally {
-      if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
-        Navigator.of(context, rootNavigator: true).pop();
-      }
-    }
-    await provider.getStudentDetails();
-    if (mounted) setState(() {});
+  void onPaymentSuccess(dynamic response) {
+    debugPrint("onPaymentSuccess");
+    _confirmAndRefresh(
+      retry: true,
+      fallbackMessage: "Payment is being verified. Fees will update shortly.",
+    );
   }
 
   @override
   void onPaymentFailure(dynamic response) {
     log("PayU Failure: $response", name: 'onPaymentFailure');
-    scaffoldMessage(message: "Payment Failed");
+    _confirmAndRefresh(retry: false, fallbackMessage: "Payment Failed");
   }
 
   @override
   void onPaymentCancel(Map? response) {
     log("PayU Cancelled: $response", name: 'onPaymentCancel');
-    scaffoldMessage(message: "Payment cancelled");
+    _confirmAndRefresh(retry: false, fallbackMessage: "Payment cancelled");
   }
 
   @override
   void onError(Map? response) {
     log("PayU Error: $response", name: 'onError');
-    scaffoldMessage(message: "Something went wrong. Please try again.");
+    _confirmAndRefresh(retry: false, fallbackMessage: "Something went wrong. Please try again.");
   }
 
   @override

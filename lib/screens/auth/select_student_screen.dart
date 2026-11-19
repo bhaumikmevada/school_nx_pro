@@ -46,38 +46,50 @@ class SelectStudentScreenState extends State<SelectStudentScreen> {
   Future<void> _loadData() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
 
-    // 1. Pehle children try karo
-    if (widget.children.isNotEmpty) {
-      displayList = List<dynamic>.from(widget.children);
-      isShowingInstitutes = false;
-    } else if (auth.children.isNotEmpty) {
-      displayList = List<dynamic>.from(auth.children);
-      isShowingInstitutes = false;
-    } else {
-      // SharedPreferences se children
-      final savedChildren =
-      await MySharedPreferences.instance.getStringValue('childrenList');
-      if (savedChildren != null && savedChildren.isNotEmpty) {
-        try {
-          displayList = List<dynamic>.from(jsonDecode(savedChildren));
-          auth.children = displayList;
-          isShowingInstitutes = false;
-        } catch (e) {
-          log("Error decoding childrenList: $e");
+    // Force role-aware loading
+    final isParentRole = auth.userType.toLowerCase() == 'parent';
+
+    displayList = [];
+    isShowingInstitutes = false;
+
+    if (isParentRole) {
+      // ---------- PARENT MODE: only children ----------
+      if (widget.children.isNotEmpty) {
+        displayList = List<dynamic>.from(widget.children);
+      } else if (auth.children.isNotEmpty) {
+        displayList = List<dynamic>.from(auth.children);
+      } else {
+        final savedChildren =
+        await MySharedPreferences.instance.getStringValue('childrenList');
+        if (savedChildren != null && savedChildren.isNotEmpty) {
+          try {
+            displayList = List<dynamic>.from(jsonDecode(savedChildren));
+            auth.children = displayList; // keep provider in sync
+          } catch (e) {
+            log("Error decoding childrenList: $e");
+          }
         }
       }
-    }
-
-
-    if (displayList.isEmpty) {
+      isShowingInstitutes = false;
+    } else {
+      // ---------- EMPLOYEE MODE: only institutes ----------
       if (auth.instituteNames.isNotEmpty) {
         displayList = List<dynamic>.from(auth.institutes);
         isShowingInstitutes = true;
       } else {
-        // SharedPreferences se institutesList (names only) + try to rebuild
         final savedInst =
         await MySharedPreferences.instance.getStringValue('institutesList');
-        if (savedInst != null && savedInst.isNotEmpty) {
+        final savedFull = await MySharedPreferences.instance
+            .getStringValue('institutesFullList');
+
+        if (savedFull != null && savedFull.isNotEmpty) {
+          try {
+            displayList = List<dynamic>.from(jsonDecode(savedFull));
+            isShowingInstitutes = true;
+          } catch (e) {
+            log("Error decoding institutesFullList: $e");
+          }
+        } else if (savedInst != null && savedInst.isNotEmpty) {
           try {
             final names = List<String>.from(jsonDecode(savedInst));
             displayList = names
@@ -108,6 +120,7 @@ class SelectStudentScreenState extends State<SelectStudentScreen> {
     print("======== FINAL displayList =========");
     print(displayList);
     print("isShowingInstitutes: $isShowingInstitutes");
+    print("current userType: ${auth.userType}");
   }
 
   @override

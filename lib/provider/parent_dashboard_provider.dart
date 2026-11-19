@@ -38,13 +38,13 @@ class ParentDashboardProvider extends ChangeNotifier {
         // scaffoldMessage(message: "Redirecting to payment gateway");
         return paymentUrl;
       } else {
-        scaffoldMessage(message: "Payment URL not found");
+        // scaffoldMessage(message: "Payment URL not found");
         return null;
       }
     } catch (e, stacktrace) {
       log("Error: $e", name: "addPayment");
       log("Stacktrace: $stacktrace", name: "addPayment");
-      scaffoldMessage(message: "Something went wrong: $e");
+      // scaffoldMessage(message: "Something went wrong: $e");
       return null;
     }
   }

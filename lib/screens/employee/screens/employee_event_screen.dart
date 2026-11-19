@@ -1310,6 +1310,8 @@ class EventService {
 
       var request = http.MultipartRequest('POST', uri);
 
+      debugPrint("Token : $token");
+
       // ── Headers ─────────────────────────────────────────────────────────
       request.headers.addAll({
         'Accept': 'application/json',

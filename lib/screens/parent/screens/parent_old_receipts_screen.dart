@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:developer';
-import 'dart:math' hide log;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:payu_checkoutpro_flutter/PayUConstantKeys.dart';
@@ -44,9 +43,11 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
   // PayU CheckoutPro SDK instance
   late PayUCheckoutProFlutter _payUCheckoutPro;
 
-  // Payment ke dauraan amount track karne ke liye, taaki PayU ke
-  // callbacks (jo alag se aate hain) ise use kar sake.
+  // Current payment tracking (same as dashboard)
   double _paymentAmount = 0;
+  String _paymentTxnId = '';
+  bool _isStartingPayment = false;
+  bool _isConfirming = false;
 
   @override
   void initState() {
@@ -54,6 +55,12 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
     _sessionYear = _deriveSessionYear();
     _payUCheckoutPro = PayUCheckoutProFlutter(this);
     fetchFeeData();
+  }
+
+  @override
+  void dispose() {
+    payAmountController.dispose();
+    super.dispose();
   }
 
   String _deriveSessionYear() {
@@ -75,13 +82,11 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
           "sessionYear=${widget.financialYear}&paymentAmount=$probeAmount&subAmount=$probeAmount",
     );
 
-    debugPrint(
-      "payload ProcessPayment url : ${ApiUrls.baseUrl}fees/my?studentId=${widget.studentId}&"
-          "sessionYear=${widget.financialYear}&paymentAmount=$probeAmount&subAmount=$probeAmount",
-    );
+    debugPrint("fees/my url : $uri");
 
     try {
-      final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
+      final token =
+          await MySharedPreferences.instance.getStringValue("token") ?? "";
 
       final response = await http.get(
         uri,
@@ -91,7 +96,7 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
         },
       );
 
-      debugPrint("payload ProcessPayment response : ${response.body}");
+      debugPrint("fees/my response : ${response.body}");
 
       if (!mounted) return;
 
@@ -120,11 +125,8 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
           data = null;
         });
         final responseBody = response.body.trim();
-        final fallbackMessage =
-            "Failed to load data: ${response.statusCode}";
-        _showSnack(
-          responseBody.isEmpty ? fallbackMessage : responseBody,
-        );
+        final fallbackMessage = "Failed to load data: ${response.statusCode}";
+        _showSnack(responseBody.isEmpty ? fallbackMessage : responseBody);
       }
     } catch (e) {
       if (!mounted) return;
@@ -147,79 +149,163 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
     );
   }
 
-  Uri _buildPaymentLinkUri(double amount, String paymentMode) {
-    final formattedAmount = amount.toStringAsFixed(2);
-    return Uri.parse(
-        "${ApiUrls.baseUrl}school-fees/process-payment/${widget.studentId}"
-            "?sessionYear=${widget.financialYear}&paymentAmount=$formattedAmount"
-    );
+  // -----------------------------------------------------------------
+  // Backend helpers (same as dashboard)
+  // -----------------------------------------------------------------
+  Future<Map<String, String>> _authHeaders() async {
+    final token =
+        await MySharedPreferences.instance.getStringValue("token") ?? "";
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+      'X-Student-Id': widget.studentId,
+    };
   }
 
-  String _extractTransactionId(String? paymentUrl) {
-    if (paymentUrl == null) {
-      return "TXN${DateTime.now().millisecondsSinceEpoch}";
+  Map<String, dynamic>? _decodeJson(String body) {
+    try {
+      final start = body.indexOf('{');
+      final d = jsonDecode(start >= 0 ? body.substring(start) : body);
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
     }
-    final uri = Uri.tryParse(paymentUrl);
-    if (uri == null) {
-      return "TXN${DateTime.now().millisecondsSinceEpoch}";
-    }
-    final params = uri.queryParameters;
-    return params["transactionId"] ??
-        params["txnId"] ??
-        params["orderId"] ??
-        "TXN${DateTime.now().millisecondsSinceEpoch}";
   }
 
-  double _roundTo2Decimals(double value) =>
-      double.parse(value.toStringAsFixed(2));
+  Future<Map<String, dynamic>> _createOrder(
+      double amount, {
+        String studentName = '',
+        String email = '',
+        String phone = '',
+      }) async {
+    const fallback = 'Unable to start payment. Please try again.';
+    try {
+      final res = await http
+          .post(
+        Uri.parse(payUCreateOrderApiUrl),
+        headers: await _authHeaders(),
+        body: jsonEncode({
+          'amount': amount.toStringAsFixed(2),
+          'studentId': widget.studentId,
+          'studentName': studentName,
+          'email': email,
+          'phone': phone,
+        }),
+      )
+          .timeout(const Duration(seconds: 20));
 
-  void _applyLocalPayment(double amount) {
-    if (data == null || amount <= 0) return;
+      debugPrint("create_order res : ${res.statusCode} - ${res.body}");
+      final d = _decodeJson(res.body);
 
-    final currentData = Map<String, dynamic>.from(data!);
-
-    final feeDetailsRaw = currentData['feeDetails'];
-    final feeDetails = <Map<String, dynamic>>[];
-
-    if (feeDetailsRaw is List) {
-      for (final item in feeDetailsRaw) {
-        if (item is Map) {
-          feeDetails.add(Map<String, dynamic>.from(item));
-        }
+      if ((res.statusCode == 200 || res.statusCode == 201) &&
+          d != null &&
+          d['success'] == true &&
+          d['sdk'] is Map &&
+          (d['txnId']?.toString().isNotEmpty ?? false)) {
+        return {
+          'ok': true,
+          'txnId': d['txnId'].toString(),
+          'sdk': Map<String, dynamic>.from(d['sdk'] as Map),
+        };
       }
+      return {'ok': false, 'message': d?['message']?.toString() ?? fallback};
+    } catch (e, stackTrace) {
+      log("createOrder error: $e", name: '_createOrder');
+      log(stackTrace.toString(), name: '_createOrder stack');
+      return {'ok': false, 'message': fallback};
     }
-
-    double remaining = amount;
-    for (final detail in feeDetails) {
-      if (remaining <= 0) break;
-      final netDue = (detail['netDue'] as num?)?.toDouble() ?? 0.0;
-      if (netDue <= 0) continue;
-      final deduction = remaining >= netDue ? netDue : remaining;
-      detail['netDue'] = _roundTo2Decimals(netDue - deduction);
-      remaining -= deduction;
-    }
-
-    final totalDue = (currentData['totalDue'] as num?)?.toDouble() ?? 0.0;
-    final adjustedTotalDue = totalDue - amount;
-    currentData['totalDue'] = _roundTo2Decimals(
-      adjustedTotalDue < 0 ? 0 : adjustedTotalDue,
-    );
-    currentData['feeDetails'] = feeDetails;
-
-    setState(() {
-      data = currentData;
-    });
   }
 
-  String _generatePayUTxnId() {
-    final rand = Random();
-    return 'TXN${DateTime.now().millisecondsSinceEpoch}${rand.nextInt(9999)}';
+  Future<Map<String, dynamic>?> _confirmPayment(String txnId) async {
+    try {
+      final res = await http
+          .post(
+        Uri.parse(payUConfirmApiUrl),
+        headers: await _authHeaders(),
+        body: jsonEncode({'txnId': txnId}),
+      )
+          .timeout(const Duration(seconds: 30));
+
+      debugPrint("confirm res : ${res.statusCode} ${res.body}");
+      if (res.statusCode != 200) return null;
+
+      final d = _decodeJson(res.body);
+      if (d == null || d['success'] != true) return null;
+      return {
+        'status': d['status']?.toString() ?? 'unknown',
+        'feeRecorded': d['feeRecorded'] == true,
+        'verified': d['verified'] == true,
+      };
+    } catch (e, stackTrace) {
+      log("confirmPayment error: $e", name: '_confirmPayment');
+      log(stackTrace.toString(), name: '_confirmPayment stack');
+      return null;
+    }
   }
 
-  /// Ab yaha se seedha PayU CheckoutPro khulta hai — koi webview nahi,
-  /// koi custom payment-link backend call nahi. PayU ka apna checkout
-  /// screen UPI/Card/NetBanking sab khud dikhata hai.
+  Future<void> _confirmAndRefresh({
+    bool retry = true,
+    String fallbackMessage = "Payment status is being verified.",
+  }) async {
+    final txnId = _paymentTxnId;
+    if (txnId.isEmpty || _isConfirming) return;
+    _isConfirming = true;
+
+    try {
+      Map<String, dynamic>? result;
+      final attempts = retry ? 4 : 1;
+      for (var i = 0; i < attempts; i++) {
+        result = await _confirmPayment(txnId);
+        final st = result?['status'];
+        final done = result != null &&
+            result['verified'] == true &&
+            (st == 'success' || st == 'failed' || st == 'flagged');
+        if (done) break;
+        if (i < attempts - 1) await Future.delayed(const Duration(seconds: 4));
+      }
+
+      final status = result?['status'];
+      if (status == 'success') {
+        _showSnack("✅ Payment Successful", color: Colors.green);
+        if (mounted) {
+          setState(() {
+            receipts.insert(0, {
+              "studentName": widget.studentName,
+              "amount": _paymentAmount,
+              "txnId": txnId,
+              "paymentMode": "PayU",
+              "date": DateTime.now().toString(),
+            });
+          });
+        }
+      } else if (status == 'failed') {
+        _showSnack("❌ Payment Failed", color: Colors.red);
+      } else if (status == 'flagged') {
+        _showSnack(
+          "Payment received but under review. Please contact the school office.",
+          color: Colors.orange,
+        );
+      } else {
+        _showSnack(fallbackMessage, color: Colors.orange);
+      }
+
+      await fetchFeeData();
+    } catch (e, stackTrace) {
+      log("confirmAndRefresh error: $e", name: '_confirmAndRefresh');
+      log(stackTrace.toString(), name: '_confirmAndRefresh stack');
+    } finally {
+      _isConfirming = false;
+      _paymentTxnId = '';
+    }
+  }
+
+  // -----------------------------------------------------------------
+  // Start payment
+  // -----------------------------------------------------------------
   Future<void> _initiatePayment() async {
+    if (_isStartingPayment) return;
+
     final enteredAmount = payAmountController.text.trim();
     if (enteredAmount.isEmpty || enteredAmount == "0") {
       _showSnack("Please enter an amount");
@@ -240,51 +326,57 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
       return;
     }
 
-    _paymentAmount = amount;
-
-    // Student ki details widget se hi already aati hain (constructor params)
-    String studentEmail = widget.studentEmail.trim();
-    if (studentEmail.isEmpty || studentEmail == "N/A") {
-      studentEmail = "parent@example.com";
-    }
-
-    String studentPhone = widget.studentPhone.trim();
-    if (studentPhone.isEmpty || studentPhone == "N/A" || studentPhone.length < 10) {
-      studentPhone = "9999999999";
-    }
-
-    String studentName = widget.studentName.trim();
-    if (studentName.isEmpty || studentName == "N/A") {
-      studentName = "Student";
-    }
-
-    final txnId = _generatePayUTxnId();
-
-    final Map<String, dynamic> payUPaymentParams = {
-      PayUPaymentParamKey.key: payUMerchantKey,
-      PayUPaymentParamKey.amount: amount.toStringAsFixed(2),
-      PayUPaymentParamKey.productInfo: "School Fees",
-      PayUPaymentParamKey.firstName: studentName,
-      PayUPaymentParamKey.email: studentEmail,
-      PayUPaymentParamKey.phone: studentPhone,
-      PayUPaymentParamKey.transactionId: txnId,
-      PayUPaymentParamKey.environment: payUEnvironment,
-      PayUPaymentParamKey.android_surl: payUAndroidSurl,
-      PayUPaymentParamKey.android_furl: payUAndroidFurl,
-      PayUPaymentParamKey.ios_surl: payUIosSurl,
-      PayUPaymentParamKey.ios_furl: payUIosFurl,
-      PayUPaymentParamKey.userCredential: "${payUMerchantKey}:$studentEmail",
-    };
-
-    final Map<String, dynamic> payUCheckoutProConfig = {
-      PayUCheckoutProConfigKeys.merchantName: "School Fees",
-      PayUCheckoutProConfigKeys.merchantLogo: "",
-      PayUCheckoutProConfigKeys.primaryColor: "#512DA8",
-      PayUCheckoutProConfigKeys.showExitConfirmationOnCheckoutScreen: true,
-      PayUCheckoutProConfigKeys.showExitConfirmationOnPaymentScreen: true,
-    };
+    _isStartingPayment = true;
 
     try {
+      final order = await _createOrder(
+        amount,
+        studentName: widget.studentName.trim() == "N/A"
+            ? ''
+            : widget.studentName.trim(),
+        email: widget.studentEmail.trim() == "N/A"
+            ? ''
+            : widget.studentEmail.trim(),
+        phone: widget.studentPhone.trim() == "N/A"
+            ? ''
+            : widget.studentPhone.trim(),
+      );
+
+      if (order['ok'] != true) {
+        _showSnack(order['message'].toString(), color: Colors.red);
+        return;
+      }
+
+      final Map<String, dynamic> sdk = order['sdk'] as Map<String, dynamic>;
+      _paymentAmount = amount;
+      _paymentTxnId = order['txnId'].toString();
+      _isConfirming = false;
+
+      final Map<String, dynamic> payUPaymentParams = {
+        PayUPaymentParamKey.key: sdk['key'],
+        PayUPaymentParamKey.amount: sdk['amount'],
+        PayUPaymentParamKey.productInfo: sdk['productinfo'],
+        PayUPaymentParamKey.firstName: sdk['firstname'],
+        PayUPaymentParamKey.email: sdk['email'],
+        PayUPaymentParamKey.phone: sdk['phone'],
+        PayUPaymentParamKey.transactionId: sdk['txnid'],
+        PayUPaymentParamKey.environment: sdk['environment'], // "1" = test, "0" = live
+        PayUPaymentParamKey.android_surl: sdk['surl'],
+        PayUPaymentParamKey.android_furl: sdk['furl'],
+        PayUPaymentParamKey.ios_surl: sdk['surl'],
+        PayUPaymentParamKey.ios_furl: sdk['furl'],
+        PayUPaymentParamKey.userCredential:
+        "${sdk['key']}:${widget.studentId.isNotEmpty ? widget.studentId : 'guest'}",
+      };
+
+      final Map<String, dynamic> payUCheckoutProConfig = {
+        PayUCheckoutProConfigKeys.merchantName: "School Fees",
+        PayUCheckoutProConfigKeys.merchantLogo: "",
+        PayUCheckoutProConfigKeys.primaryColor: "#512DA8",
+        PayUCheckoutProConfigKeys.showExitConfirmationOnCheckoutScreen: true,
+        PayUCheckoutProConfigKeys.showExitConfirmationOnPaymentScreen: true,
+      };
+
       _payUCheckoutPro.openCheckoutScreen(
         payUPaymentParams: payUPaymentParams,
         payUCheckoutProConfig: payUCheckoutProConfig,
@@ -292,150 +384,93 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
     } catch (e, stackTrace) {
       log("PayU checkout open failed: $e", name: '_initiatePayment');
       log(stackTrace.toString(), name: '_initiatePayment stack');
-      _showSnack("Unable to start payment. Please try again.", color: Colors.red);
+      _showSnack("Unable to start payment. Please try again.",
+          color: Colors.red);
+    } finally {
+      _isStartingPayment = false;
     }
   }
 
   // -----------------------------------------------------------------
   // PayUCheckoutProProtocol callbacks
   // -----------------------------------------------------------------
-
   @override
   void generateHash(Map response) async {
     final hashName = response['hashName'];
-    final hashString = response['hashString'];
-    String generatedHash = '';
-    final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
-
     try {
-      final res = await http.post(
+      final res = await http
+          .post(
         Uri.parse(payUHashGenerationApiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          // Ngrok free-tier ke warning page ko bypass karne ke liye zaroori
-          'ngrok-skip-browser-warning': 'true',
-          'Authorization': 'Bearer $token',
-        },
+        headers: await _authHeaders(),
         body: jsonEncode({
           'hashName': hashName,
-          'hashString': hashString,
+          'hashString': response['hashString'],
+          'hashType': response['hashType'],
+          'postSalt': response['postSalt'],
         }),
-      );
+      )
+          .timeout(const Duration(seconds: 20));
 
-      log("Hash API response [$hashName]: ${res.statusCode} -> ${res.body}", name: 'generateHash');
+      debugPrint("hash res : ${res.statusCode} ($hashName)");
 
+      String generatedHash = '';
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        generatedHash = data['hash'] ?? '';
+        final d = _decodeJson(res.body);
+        generatedHash = d?['hash']?.toString() ?? '';
       } else {
-        log("Hash API failed: ${res.statusCode} ${res.body}", name: 'generateHash');
+        log("Hash API failed: ${res.statusCode} ${res.body}",
+            name: 'generateHash');
       }
+
+      if (generatedHash.isEmpty) {
+        log("Empty hash for $hashName", name: 'generateHash');
+        if (hashName == 'payment') {
+          _showSnack("Payment could not be initiated. Please try again.",
+              color: Colors.red);
+        }
+        return;
+      }
+
+      final Map<String, String> hashResponse = {hashName: generatedHash};
+      _payUCheckoutPro.hashGenerated(hash: hashResponse);
     } catch (e, stackTrace) {
       log("generateHash error: $e", name: 'generateHash');
       log(stackTrace.toString(), name: 'generateHash stack');
+      if (hashName == 'payment') {
+        _showSnack("Payment could not be initiated. Please try again.",
+            color: Colors.red);
+      }
     }
-
-    // Chahe success ho ya fail, SDK ko hamesha response bhejna zaroori hai —
-    // warna SDK stuck reh jata hai.
-    final Map<String, String> hashResponse = {hashName: generatedHash};
-    _payUCheckoutPro.hashGenerated(hash: hashResponse);
   }
 
   @override
-  void onPaymentSuccess(dynamic response) async {
-    log("PayU Success: $response", name: 'onPaymentSuccess');
-
-    const paymentMode = "PayU";
-
-    if (mounted) setState(() => loading = true);
-    
-    try {
-      final uri = _buildPaymentLinkUri(_paymentAmount, paymentMode);
-      final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
-
-      final apiResponse = await http.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/json',
-          if (token.isNotEmpty) 'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({"paymentMode": paymentMode}),
-      );
-
-      debugPrint("paymentLink url :${uri.path.toString()}");
-      debugPrint("payment Link Response : ${apiResponse.body}");
-      if (!mounted) return;
-
-      setState(() => loading = false);
-
-      if (apiResponse.statusCode != 200) {
-        _showSnack(
-          "Unable to start payment (${apiResponse.statusCode})",
-          color: Colors.red,
-        );
-        return;
-      }
-
-      final decoded = json.decode(apiResponse.body) as Map<String, dynamic>;
-      final paymentUrl = decoded["data"]?["paymentUrl"]?.toString() ?? "";
-      debugPrint("payment Link response : $decoded");
-      if (paymentUrl.isEmpty) {
-        _showSnack("Payment link not available", color: Colors.red);
-        return;
-      }
-    } catch (e, stackTrace) {
-      log("Backend payment notify failed: $e", name: 'onPaymentSuccess');
-      log(stackTrace.toString(), name: 'onPaymentSuccess stack');
-      if (mounted) setState(() => loading = false);
-      _showSnack("Unable to confirm payment with server.", color: Colors.red);
-      return;
-    }
-
-    final txnId = _extractTransactionId(response?.toString());
-
-    // await generateReceipt(
-    //   studentName: widget.studentName,
-    //   amount: _paymentAmount,
-    //   transactionId: txnId,
-    //   paymentMode: "PayU",
-    //   date: DateTime.now(),
-    // );
-
-    _applyLocalPayment(_paymentAmount);
-    payAmountController.clear();
-
-    if (mounted) {
-      setState(() {
-        receipts.insert(0, {
-          "studentName": widget.studentName,
-          "amount": _paymentAmount,
-          "txnId": txnId,
-          "paymentMode": "PayU",
-          "date": DateTime.now().toString(),
-        });
-      });
-    }
-
-    _showSnack("✅ Payment Successful!", color: Colors.green);
-    await fetchFeeData();
+  void onPaymentSuccess(dynamic response) {
+    debugPrint("onPaymentSuccess");
+    _confirmAndRefresh(
+      retry: true,
+      fallbackMessage: "Payment is being verified. Fees will update shortly.",
+    );
   }
 
   @override
   void onPaymentFailure(dynamic response) {
     log("PayU Failure: $response", name: 'onPaymentFailure');
-    _showSnack("❌ Payment Failed!", color: Colors.red);
+    _confirmAndRefresh(retry: false, fallbackMessage: "Payment Failed");
   }
 
   @override
   void onPaymentCancel(Map? response) {
     log("PayU Cancelled: $response", name: 'onPaymentCancel');
-    _showSnack("Payment cancelled", color: Colors.orange);
+    _confirmAndRefresh(retry: false, fallbackMessage: "Payment cancelled");
   }
 
   @override
   void onError(Map? response) {
     log("PayU Error: $response", name: 'onError');
-    _showSnack("Something went wrong. Please try again.", color: Colors.red);
+    _confirmAndRefresh(
+      retry: false,
+      fallbackMessage: "Something went wrong. Please try again.",
+    );
   }
 
   @override
@@ -494,7 +529,7 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
                 pw.SizedBox(height: 20),
                 pw.Center(
                   child: pw.Text(
-                    "✅ Payment Successful",
+                    "Payment Successful",
                     style: pw.TextStyle(
                       fontSize: 16,
                       color: PdfColors.green,

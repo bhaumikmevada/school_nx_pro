@@ -8,6 +8,7 @@ class StudentListForAttendanceModel {
   final String sectionName;
   final String streamName;
   final String subStreamName;
+  final String? status;
 
   StudentListForAttendanceModel({
     required this.admissionId,
@@ -19,6 +20,7 @@ class StudentListForAttendanceModel {
     required this.sectionName,
     required this.streamName,
     required this.subStreamName,
+    required this.status
   });
 
   factory StudentListForAttendanceModel.fromJson(Map<String, dynamic> json) =>
@@ -32,5 +34,6 @@ class StudentListForAttendanceModel {
         sectionName: json["sectionName"],
         streamName: json["streamName"],
         subStreamName: json["subStreamName"],
+        status: json["status"],
       );
 }

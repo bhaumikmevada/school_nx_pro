@@ -144,7 +144,7 @@ class EmployeeAttendanceProvider extends ChangeNotifier {
     return 0;
   }
 
-  Future addStudentAttendance({
+  Future<Map<String, dynamic>> addStudentAttendance({
     required List<int> studentId,
     required List<Map<String, dynamic>> studentAttendanceList,
     required int courseID,
@@ -155,8 +155,7 @@ class EmployeeAttendanceProvider extends ChangeNotifier {
   }) async {
     try {
       String? employeeID =
-          await MySharedPreferences.instance.getStringValue("employeeID");
-      // int employeeID = employeeID;
+      await MySharedPreferences.instance.getStringValue("employeeID");
 
       final response = await repo.submitStudentAttendence(
         data: studentAttendanceList,
@@ -170,23 +169,53 @@ class EmployeeAttendanceProvider extends ChangeNotifier {
 
       log(response.toString(), name: "response addStudentAttendance");
 
-      if (response != null && response.containsKey("message")) {
-        String responseString = response["message"].toString();
-
-        for (int id in studentId) {
-          if (responseString.contains(
-              "Attendance for student ID $id has already been submitted for today.")) {
-            scaffoldMessage(message: responseString);
-            return;
-          }
-        }
+      if (response == null) {
+        return {'success': false, 'message': 'No response from server'};
       }
 
-      scaffoldMessage(message: "Attendance submitted successfully!");
+      final bool success = response['success'] == true;
+      final String message = (response['message'] ?? '').toString();
+
+
+      final List<String> messages = (response['messages'] is List)
+          ? (response['messages'] as List).map((e) => e.toString()).toList()
+          : <String>[];
+
+
+      final bool allAlreadySubmitted = messages.isNotEmpty &&
+          messages.every((m) => m.toLowerCase().contains('already submitted'));
+
+      if (allAlreadySubmitted) {
+        return {
+          'success': false,
+          'alreadySubmitted': true,
+          'message': 'Attendance already submitted for this student',
+        };
+      }
+
+      if (success && messages.isNotEmpty) {
+        return {
+          'success': true,
+          'message': 'Attendance submitted. Some students were already submitted.',
+        };
+      }
+
+      if (success) {
+        return {
+          'success': true,
+          'message':
+          message.isNotEmpty ? message : 'Attendance submitted successfully!',
+        };
+      }
+
+      return {
+        'success': false,
+        'message': message.isNotEmpty ? message : 'Failed to submit attendance',
+      };
     } catch (e, stacktrace) {
       log("Error: $e", name: "addStudentAttendance");
       log("Stacktrace: $stacktrace", name: "addStudentAttendance");
-      scaffoldMessage(message: "Something went wrong: $e");
+      return {'success': false, 'message': 'Something went wrong: $e'};
     }
   }
 }

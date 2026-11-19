@@ -1,11 +1,9 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:school_nx_pro/provider/auth_provider.dart';
+import 'package:school_nx_pro/provider/employee_dashboard_provider.dart';
 import 'package:school_nx_pro/screens/auth/login_screen.dart';
-import 'package:school_nx_pro/screens/auth/select_institute_screen.dart';
-import 'package:school_nx_pro/screens/auth/select_student_screen.dart';
 import 'package:school_nx_pro/screens/common_screens/homework_screen.dart';
 import 'package:school_nx_pro/screens/common_screens/rules_regulation_screen.dart';
 import 'package:school_nx_pro/screens/employee/screens/employee_attendance_screen.dart';
@@ -17,49 +15,23 @@ import 'package:school_nx_pro/theme/app_colors.dart';
 import 'package:school_nx_pro/theme/font_theme.dart';
 import 'package:school_nx_pro/utils/CustomText.dart';
 import 'package:school_nx_pro/utils/enum.dart';
-import 'package:school_nx_pro/utils/my_sharepreferences.dart';
 import 'package:school_nx_pro/utils/safe_logout.dart';
 
-class EmployeeDrawer extends StatefulWidget {
+import '../../../components/scaffold_message.dart';
+
+class EmployeeDrawer extends StatelessWidget {
   final List<dynamic> children;
   final List<String> institutes;
-  const EmployeeDrawer({super.key, required this.institutes, required this.children});
 
-  @override
-  State<EmployeeDrawer> createState() => _EmployeeDrawerState();
-}
-
-class _EmployeeDrawerState extends State<EmployeeDrawer> {
-  // Cache formatted date and institutes string to avoid recalculation
-  String? _cachedInstitutesString;
-  String? _cachedFormattedDate;
-  DateTime? _lastDateUpdate;
-
-  String _getInstitutesString() {
-    if (_cachedInstitutesString == null) {
-      _cachedInstitutesString = widget.institutes.join(", ");
-    }
-    return _cachedInstitutesString!;
-  }
-
-  String _getFormattedDate() {
-    final now = DateTime.now();
-    // Only recalculate if date changed (new day)
-    if (_lastDateUpdate == null || 
-        _lastDateUpdate!.day != now.day ||
-        _lastDateUpdate!.month != now.month ||
-        _lastDateUpdate!.year != now.year) {
-      _cachedFormattedDate = DateFormat('dd-MMM-yyyy').format(now);
-      _lastDateUpdate = now;
-    }
-    return _cachedFormattedDate!;
-  }
+  const EmployeeDrawer({
+    super.key,
+    required this.institutes,
+    required this.children,
+  });
 
   @override
   Widget build(BuildContext context) {
-    // Use cached values for instant rendering
-    final institutesString = _getInstitutesString();
-    final formattedDate = _getFormattedDate();
+    final formattedDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
 
     return Drawer(
       shape: RoundedRectangleBorder(
@@ -71,53 +43,79 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
           SizedBox(
             height: MediaQuery.of(context).size.height / 4.2,
             child: DrawerHeader(
-              decoration: const BoxDecoration(
-                color: AppColors.blue,
-              ),
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(
-                  children: [
-                    // School Name with Academic Year
-                    CustomText.TextSemiBold(institutesString,color: AppColors.whiteColor,fontSize: 16.0),
-                    const SizedBox(width: 7),
-                    Container(
-                      child: CustomText.TextMedium('[2023 - 2024]',color: AppColors.whiteColor),
-                    ),
-                    const SizedBox(height: 15),
-                    // Today's Date
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          "Today’s Date : ",
-                          style:
-                              normalWhite.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: CustomText.TextMedium(formattedDate,color: AppColors.whiteColor,),
-                        )
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    // Fin. Year
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        CustomText.TextMedium(
-                          "Fin. Year : ",
+              decoration: const BoxDecoration(color: AppColors.blue),
+              child: Consumer<EmployeeDashboardProvider>(
+                builder: (context, dash, _) {
+                  final info = dash.info;
+
+                  return SingleChildScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    child: dash.isLoading && info == null
+                        ? const SizedBox(
+                      height: 100,
+                      child: Center(
+                        child: CircularProgressIndicator(
                           color: Colors.white,
-                            fontSize: 16.0
                         ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: CustomText.TextMedium('Apr-2024 To Mar-2025',color: Colors.white,fontSize: 16.0),
-                        )
+                      ),
+                    )
+                        : Column(
+                      children: [
+                        // School Name
+                        CustomText.TextSemiBold(
+                          info?.institute ?? '',
+                          color: AppColors.whiteColor,
+                          fontSize: 16.0,
+                        ),
+                        const SizedBox(height: 4),
+                        // Academic Year
+                        CustomText.TextMedium(
+                          info != null ? '[${info.year}]' : '',
+                          color: AppColors.whiteColor,
+                        ),
+                        const SizedBox(height: 15),
+                        // Today's Date
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              "Today’s Date : ",
+                              style: normalWhite.copyWith(
+                                  fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: CustomText.TextMedium(
+                                formattedDate,
+                                color: AppColors.whiteColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        // Fin. Year
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            CustomText.TextMedium(
+                              "Fin. Year : ",
+                              color: Colors.white,
+                              fontSize: 14.0,
+                            ),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: CustomText.TextMedium(
+                                info?.finalYear ?? '',
+                                color: Colors.white,
+                                fontSize: 12.0,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
           ),
@@ -125,7 +123,6 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
             height: MediaQuery.of(context).size.height / 1.4,
             child: SingleChildScrollView(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _buildListTile(
                     context,
@@ -149,7 +146,8 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
                     context,
                     icon: AppIcons.holidays,
                     title: "Holidays",
-                    page: const EmployeeHolidayScreen(userType: UserType.employee),
+                    page:
+                    const EmployeeHolidayScreen(userType: UserType.employee),
                   ),
                   _buildListTile(
                     context,
@@ -173,7 +171,7 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
                               MaterialPageRoute(
                                 builder: (context) => const LoginScreen(),
                               ),
-                              (route) => false,
+                                  (route) => false,
                             );
                           });
                         },
@@ -191,91 +189,37 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
                       ),
                       Consumer<AuthProvider>(
                         builder: (context, authProvider, child) {
-                          // Only show switch if user has both roles
-                          if (!authProvider.hasParentRole || !authProvider.hasEmployeeRole) {
+                          if (!authProvider.hasParentRole ||
+                              !authProvider.hasEmployeeRole) {
                             return const SizedBox.shrink();
                           }
-              
-                          final isParent = authProvider.userType.toLowerCase() == 'parent';
-              
+
+                          final isParent =
+                              authProvider.userType.toLowerCase() == 'parent';
+
                           return Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 15),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  "Employee",
-                                  style: boldBlack.copyWith(fontSize: 18),
-                                ),
+                                Text("Employee",
+                                    style: boldBlack.copyWith(fontSize: 18)),
                                 Switch(
                                   activeColor: AppColors.blue,
                                   value: isParent,
                                   onChanged: (value) async {
-                                    final targetRole = value ? 'parent' : 'employee';
-                                    debugPrint("targetRole : $targetRole");
-
-                                    final success = await authProvider.switchRole(context, targetRole);
-                                    if (!success || !context.mounted) return;
-
-                                    final loginDataString =
-                                    await MySharedPreferences.instance.getStringValue('loginRequestData');
-                                    Map<String, dynamic> loginData = {};
-                                    if (loginDataString != null) {
-                                      try {
-                                        loginData = json.decode(loginDataString) as Map<String, dynamic>;
-                                      } catch (_) {}
-                                    }
-
-                                    // children fallback
-                                    List<dynamic> children = authProvider.children.isNotEmpty
-                                        ? List<dynamic>.from(authProvider.children)
-                                        : [];
-                                    if (children.isEmpty) {
-                                      final childrenString =
-                                      await MySharedPreferences.instance.getStringValue('childrenList');
-                                      if (childrenString != null) {
-                                        try {
-                                          children = List<dynamic>.from(json.decode(childrenString));
-                                        } catch (_) {
-                                          children = [];
-                                        }
-                                      }
-                                    }
-
-                                    if (!context.mounted) return;
-
-                                    if (targetRole == 'employee') {
-                                      // parent -> employee  =>  SELECT STUDENT
-                                      Navigator.pushAndRemoveUntil(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => SelectStudentScreen(
-                                            children: children,
-                                            loginData: loginData,
-                                          ),
-                                        ),
-                                            (route) => false,
-                                      );
-                                    } else {
-                                      // employee -> parent  =>  SELECT INSTITUTE
-                                      Navigator.pushAndRemoveUntil(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => SelectInstituteScreen(
-                                            institutes: authProvider.instituteNames,
-                                            children: children,
-                                            loginData: loginData,
-                                          ),
-                                        ),
-                                            (route) => false,
-                                      );
+                                    final targetRole =
+                                    value ? 'parent' : 'employee';
+                                    final success = await authProvider
+                                        .switchRole(context, targetRole);
+                                    if (!success && context.mounted) {
+                                      scaffoldMessage(
+                                          message: "Unable to switch role");
                                     }
                                   },
                                 ),
-                                Text(
-                                  "Parent",
-                                  style: boldBlack.copyWith(fontSize: 18),
-                                ),
+                                Text("Parent",
+                                    style: boldBlack.copyWith(fontSize: 18)),
                               ],
                             ),
                           );
@@ -293,11 +237,11 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
   }
 
   Widget _buildListTile(
-    BuildContext context, {
-    required String icon,
-    required String title,
-    required Widget page,
-  }) {
+      BuildContext context, {
+        required String icon,
+        required String title,
+        required Widget page,
+      }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 15),
       child: Card(
@@ -311,16 +255,9 @@ class _EmployeeDrawerState extends State<EmployeeDrawer> {
           leading: SizedBox(
             height: 30,
             width: 30,
-            child: Image.asset(
-              icon,
-              cacheWidth: 30,
-              cacheHeight: 30,
-            ),
+            child: Image.asset(icon, cacheWidth: 30, cacheHeight: 30),
           ),
-          title: Text(
-            title,
-            style: boldBlack.copyWith(fontSize: 18),
-          ),
+          title: Text(title, style: boldBlack.copyWith(fontSize: 18)),
           contentPadding: const EdgeInsets.symmetric(horizontal: 15),
           onTap: () {
             Navigator.pop(context);

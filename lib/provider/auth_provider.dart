@@ -35,6 +35,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> getToken() async {
     String? token = await MySharedPreferences.instance.getStringValue("token");
+    log("getToken : $token");
     String? savedUserType =
     await MySharedPreferences.instance.getStringValue("userType");
     loggedIn = token != null;
@@ -51,6 +52,7 @@ class AuthProvider extends ChangeNotifier {
       return;
     }
 
+    debugPrint("saveUserData token : $token");
     await MySharedPreferences.instance.setStringValue('token', token);
 
     // Reset everything
@@ -107,20 +109,20 @@ class AuthProvider extends ChangeNotifier {
           _hasEmployeeRole = true;
           if (!_availableRoles.contains('employee')) _availableRoles.add('employee');
 
-          _employeeUserId = raw['employeeManualId']?.toString() ??
+          _employeeUserId = raw['employeeTypeId']?.toString() ??
               raw['employeeUserId']?.toString() ??
               raw['userId']?.toString();
 
           userData['employeeName'] = raw['employeeName'] ?? '';
           userData['employeeMobile'] = raw['employeeMobile'] ?? '';
-          userData['employeeID'] = raw['employeeManualId'] ?? raw['employeeID'];
+          userData['employeeID'] = raw['employeeTypeId'] ?? raw['employeeID'];
           userData['institute'] = raw['institute'] ?? '';
 
           await MySharedPreferences.instance
               .setStringValue('employeeName', raw['employeeName'] ?? '');
           await MySharedPreferences.instance.setStringValue(
               'employeeID',
-              (raw['employeeManualId'] ?? raw['employeeID'])?.toString() ?? '');
+              (raw['employeeTypeId'] ?? raw['employeeID'])?.toString() ?? '');
           await MySharedPreferences.instance
               .setStringValue('employeeUserId', _employeeUserId ?? '');
 
@@ -169,6 +171,18 @@ class AuthProvider extends ChangeNotifier {
               .setStringValue('adminName', raw['employeeName'] ?? '');
           break;
       }
+    }
+
+    // After the for-loop in _saveUserData, add:
+    if (children.isNotEmpty) {
+      await MySharedPreferences.instance
+          .setStringValue('childrenList', jsonEncode(children));
+    }
+    if (instituteNames.isNotEmpty) {
+      await MySharedPreferences.instance
+          .setStringValue('institutesList', jsonEncode(instituteNames));
+      await MySharedPreferences.instance
+          .setStringValue('institutesFullList', jsonEncode(institutes));
     }
 
     // Default role: Parent first
@@ -344,32 +358,52 @@ class AuthProvider extends ChangeNotifier {
     await MySharedPreferences.instance.setStringValue('userType', userType);
     await MySharedPreferences.instance.setStringValue('userId', userId);
 
-    // Restore data
-    if (role == 'parent' && children.isEmpty) {
-      final saved =
-      await MySharedPreferences.instance.getStringValue('childrenList');
+    // ---------- Always restore the correct lists ----------
+    if (role == 'parent') {
+      // Restore children
+      final saved = await MySharedPreferences.instance.getStringValue('childrenList');
       if (saved != null && saved.isNotEmpty) {
         try {
           children = List<dynamic>.from(jsonDecode(saved));
-        } catch (_) {}
+        } catch (_) {
+          children = [];
+        }
+      } else {
+        children = [];
       }
-    }
 
-    if (role == 'employee' && instituteNames.isEmpty) {
+      // Clear institute-related runtime state so SelectStudentScreen never falls back
+      institutes = [];
+      instituteNames = [];
+    } else {
+      // role == 'employee'
       final savedNames =
       await MySharedPreferences.instance.getStringValue('institutesList');
-      final savedFull = await MySharedPreferences.instance
-          .getStringValue('institutesFullList');
+      final savedFull =
+      await MySharedPreferences.instance.getStringValue('institutesFullList');
+
       if (savedNames != null && savedNames.isNotEmpty) {
         try {
           instituteNames = List<String>.from(jsonDecode(savedNames));
-        } catch (_) {}
+        } catch (_) {
+          instituteNames = [];
+        }
+      } else {
+        instituteNames = [];
       }
+
       if (savedFull != null && savedFull.isNotEmpty) {
         try {
           institutes = List<dynamic>.from(jsonDecode(savedFull));
-        } catch (_) {}
+        } catch (_) {
+          institutes = [];
+        }
+      } else {
+        institutes = [];
       }
+
+      // Keep children in memory (they are needed for dual-role users),
+      // but SelectInstituteScreen only uses instituteNames.
     }
 
     notifyListeners();
@@ -390,7 +424,7 @@ class AuthProvider extends ChangeNotifier {
         context,
         MaterialPageRoute(
           builder: (_) => SelectStudentScreen(
-            children: children,
+            children: children,          // always the parent children list
             loginData: loginData,
           ),
         ),
@@ -401,7 +435,7 @@ class AuthProvider extends ChangeNotifier {
         context,
         MaterialPageRoute(
           builder: (_) => SelectInstituteScreen(
-            institutes: instituteNames,
+            institutes: instituteNames,  // always the employee institutes
             children: children,
             loginData: loginData,
           ),
