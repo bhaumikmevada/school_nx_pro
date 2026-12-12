@@ -158,6 +158,7 @@ class _SplashScreenState extends State<SplashScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => EmployeeDashboard(
+          selectedInstitute: "",
           institutes: instituteNames,
           loginData: loginRequestData,
           children: [],

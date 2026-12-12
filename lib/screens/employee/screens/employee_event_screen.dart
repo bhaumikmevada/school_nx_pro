@@ -2450,21 +2450,11 @@ class _EmployeeEventScreenState extends State<EmployeeEventScreen> {
                             onPressed: () async {
                               // Validate inputs
                               if (selectedDate == null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text("Please select event date"),
-                                    backgroundColor: Colors.red,
-                                  ),
-                                );
+                                Utils.toastMessage("Please select event date");
                                 return;
                               }
                               if (eventNameController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text("Please enter event name"),
-                                    backgroundColor: Colors.red,
-                                  ),
-                                );
+                                Utils.toastMessage("Please enter event name");
                                 return;
                               }
                               if (selectedCourse == null) {
@@ -2477,6 +2467,10 @@ class _EmployeeEventScreenState extends State<EmployeeEventScreen> {
                               }
                               if (selectedMedium == null) {
                                 Utils.toastMessage("Please select Medium");
+                                return;
+                              }
+                              if (selectedImage == null) {
+                                Utils.toastMessage("Please select an image");
                                 return;
                               }
                               // if (selectedImage == null) {
@@ -2629,6 +2623,7 @@ class _EmployeeEventScreenState extends State<EmployeeEventScreen> {
         "${ApiUrls.baseUrl}events/my?instituteId=$instituteId&year=$year&month=$month",
       );
 
+      debugPrint("Token : $token");
       debugPrint("📡 Calling GetEventCalendar: $url");
 
       final response = await client.get(url,

@@ -66,7 +66,7 @@ class SafeLogout {
     await MySharedPreferences.instance.removeValue("allottedTeacherId");
     await MySharedPreferences.instance.removeValue("createdByInstituteUserId");
     await MySharedPreferences.instance.removeValue("loginRequestData");
-    
+    await MySharedPreferences.instance.removeAll();
     // 🔥 CRITICAL: Reset HTTP clients to clear stale connections
     // This prevents timeout errors after logout/login
     await HttpClientManager.instance.reset();

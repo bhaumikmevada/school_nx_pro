@@ -56,14 +56,16 @@ class _EventScreenState extends State<EventScreen> {
       String? instituteId = await MySharedPreferences.instance.getStringValue("instituteId");
       instituteId ??= "10085";
       final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
+      String? studentId = await MySharedPreferences.instance.getStringValue("studentId");
+      debugPrint("studentId : $studentId, instituteId : $instituteId");
 
       final url = Uri.parse(
         // "${ApiUrls.baseUrl}Event/GetEventCalendar?instituteId=$instituteId&year=$year&month=$month",
-        "${ApiUrls.baseUrl}events/my?instituteId=$instituteId&year=$year&month=$month",
+        "${ApiUrls.baseUrl}events/my?instituteId=$instituteId&year=$year&month=$month&studentId=$studentId",
       );
 
       debugPrint("📡 Calling GetEventCalendar: $url");
-
+      debugPrint("Token School : $token");
       final response = await client.get(url,
         headers: {
           'Content-Type': 'application/json',

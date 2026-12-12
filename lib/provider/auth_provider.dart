@@ -28,6 +28,8 @@ class AuthProvider extends ChangeNotifier {
   String? _parentUserId;
   String? _employeeUserId;
   List<String> _availableRoles = [];
+  Map<String, dynamic> defaultSelection = {};
+
 
   bool userCheck(String user) => user == userId;
   bool isParent() => userType.toLowerCase() == 'parent';
@@ -118,6 +120,8 @@ class AuthProvider extends ChangeNotifier {
           userData['employeeID'] = raw['employeeTypeId'] ?? raw['employeeID'];
           userData['institute'] = raw['institute'] ?? '';
 
+          await MySharedPreferences.instance
+              .setStringValue('employeeMobile', raw['employeeMobile'] ?? '');
           await MySharedPreferences.instance
               .setStringValue('employeeName', raw['employeeName'] ?? '');
           await MySharedPreferences.instance.setStringValue(
@@ -210,9 +214,9 @@ class AuthProvider extends ChangeNotifier {
       final data = {
         "mobileNo": mobile.trim().replaceAll("+91", ""),
         "password": password,
-        "userName": "string",
-        "firstName": "string",
-        "lastName": "string"
+        "userName": "",
+        "firstName": "",
+        "lastName": ""
       };
 
       print("📤 Login Request: $data");
@@ -266,6 +270,17 @@ class AuthProvider extends ChangeNotifier {
 
         await MySharedPreferences.instance
             .setStringValue('loginRequestData', jsonEncode(data));
+
+        defaultSelection = {};
+        final rawDefault = response['defaultSelection'];
+        if (rawDefault is Map) {
+          defaultSelection = Map<String, dynamic>.from(rawDefault);
+          await MySharedPreferences.instance
+              .setStringValue('defaultSelection', jsonEncode(defaultSelection));
+          debugPrint("defaultSelection saved : $defaultSelection");
+        } else {
+          await MySharedPreferences.instance.setStringValue('defaultSelection', '');
+        }
 
         if (!context.mounted) return;
 
@@ -412,6 +427,7 @@ class AuthProvider extends ChangeNotifier {
 
     final loginStr =
     await MySharedPreferences.instance.getStringValue('loginRequestData');
+    debugPrint("loginStr : $loginStr");
     Map<String, dynamic> loginData = {};
     if (loginStr != null) {
       try {

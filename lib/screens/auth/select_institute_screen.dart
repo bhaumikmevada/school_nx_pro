@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:school_nx_pro/components/scaffold_message.dart';
 import 'package:school_nx_pro/theme/app_assets.dart';
@@ -8,8 +9,6 @@ import '../../utils/CustomAppBar.dart';
 import '../../utils/CustomButton.dart';
 import '../../utils/StringUtils.dart';
 import '../employee/screens/employee_dashboard.dart';
-// Import your Employee Dashboard here
-// import 'package:school_nx_pro/screens/employee/employee_dashboard.dart';
 
 class SelectInstituteScreen extends StatefulWidget {
   final List<String> institutes;
@@ -29,13 +28,62 @@ class SelectInstituteScreen extends StatefulWidget {
 
 class _SelectInstituteScreenState extends State<SelectInstituteScreen> {
   String? selectedInstitute;
+  List<dynamic> _fullInstitutes = [];
 
   @override
   void initState() {
     super.initState();
+    // Default: first record
     if (widget.institutes.isNotEmpty) {
       selectedInstitute = widget.institutes.first;
     }
+    _applyDefaultSelection();
+  }
+
+
+  Future<void> _applyDefaultSelection() async {
+    try {
+      final prefs = MySharedPreferences.instance;
+
+      final fullStr = await prefs.getStringValue('institutesFullList');
+      if (fullStr != null && fullStr.isNotEmpty) {
+        _fullInstitutes = List<dynamic>.from(jsonDecode(fullStr));
+      }
+
+      final defStr = await prefs.getStringValue('defaultSelection');
+      if (defStr == null || defStr.isEmpty) return;
+
+      final defaultSel = Map<String, dynamic>.from(jsonDecode(defStr));
+      final defaultId = defaultSel['instituteId']?.toString();
+      if (defaultId == null || defaultId.isEmpty) return;
+
+      // instituteId se instituteName nikalo
+      String? matchedName;
+      for (final item in _fullInstitutes) {
+        if (item is Map && item['instituteId']?.toString() == defaultId) {
+          matchedName = item['instituteName']?.toString();
+          break;
+        }
+      }
+
+      matchedName ??= defaultSel['instituteName']?.toString();
+
+      if (matchedName != null && widget.institutes.contains(matchedName)) {
+        if (!mounted) return;
+        setState(() => selectedInstitute = matchedName);
+      }
+    } catch (e) {
+      debugPrint("applyDefaultSelection error : $e");
+    }
+  }
+
+  String? _getInstituteId(String name) {
+    for (final item in _fullInstitutes) {
+      if (item is Map && item['instituteName']?.toString() == name) {
+        return item['instituteId']?.toString();
+      }
+    }
+    return null;
   }
 
   @override
@@ -58,9 +106,9 @@ class _SelectInstituteScreenState extends State<SelectInstituteScreen> {
                 borderRadius: BorderRadius.circular(50),
                 child: Image.asset(AppLogos.logo, height: 100),
               ),
-              const SizedBox(height: 20),
-              CustomText.TextMedium("Select Institute", fontSize: 20.0),
-              const SizedBox(height: 20),
+              const SizedBox(height: 40),
+
+              // "Select Institute" heading hata diya
 
               if (widget.institutes.isEmpty)
                 const Padding(
@@ -117,26 +165,31 @@ class _SelectInstituteScreenState extends State<SelectInstituteScreen> {
                       return;
                     }
 
-                    // Save selected institute name (you can also save ID if needed)
-                    await MySharedPreferences.instance
-                        .setStringValue('selectedInstitute', selectedInstitute!);
+                    final prefs = MySharedPreferences.instance;
+                    await prefs.setStringValue(
+                        'selectedInstitute', selectedInstitute!);
 
-                    // TODO: Navigate to your Employee Dashboard
-                    Example:
+                    final instId = _getInstituteId(selectedInstitute!);
+                    if (instId != null) {
+                      await prefs.setStringValue('selectedInstituteId', instId);
+                    }
+
+                    debugPrint(
+                        "select Institute : $selectedInstitute (id: $instId)");
+
+                    if (!context.mounted) return;
                     Navigator.pushAndRemoveUntil(
                       context,
                       MaterialPageRoute(
                         builder: (_) => EmployeeDashboard(
+                          selectedInstitute: selectedInstitute.toString(),
                           institutes: widget.institutes,
                           loginData: widget.loginData,
                           children: widget.children,
                         ),
                       ),
-                      (route) => false,
+                          (route) => false,
                     );
-
-                    // scaffoldMessage(message: "Institute selected: $selectedInstitute");
-                    // Replace above with real navigation
                   },
                 ),
               ),

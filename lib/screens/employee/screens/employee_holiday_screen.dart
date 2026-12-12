@@ -577,9 +577,11 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
                           ),
                         ),
 
+
                         // Content
-                        Padding(
+                        Container(
                           padding: const EdgeInsets.all(12),
+                          margin: EdgeInsets.only(top: 25),
                           child: Row(
                             children: [
                               Container(
@@ -591,11 +593,12 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
                                 ),
                                 child: const Icon(Icons.event, size: 40, color: Colors.grey),
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 12,),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+
                                     CustomText.TextSemiBold(
                                       holiday.holidayName.isNotEmpty
                                           ? holiday.holidayName

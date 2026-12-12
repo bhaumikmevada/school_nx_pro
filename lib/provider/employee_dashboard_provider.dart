@@ -18,6 +18,12 @@ class EmployeeDashboardProvider extends ChangeNotifier{
   bool isLoading = false;
   String? error;
 
+  void clearDashboardData() {
+    info = null;
+    isLoading = false;
+    notifyListeners();
+  }
+
   Future<void> getEmployeeDashboard({String? instituteId}) async{
 
     isLoading = true;
@@ -69,6 +75,7 @@ class EmployeeDashboardProvider extends ChangeNotifier{
           await prefs.setStringValue('financialYear', info!.finalYear);
           await prefs.setStringValue(
               'employeeTypeId', info!.employeeTypeId.toString());
+          debugPrint("Dashboard Provider employeeName : ${info!.employeeName}");
         } else {
           error = body['message']?.toString() ?? 'Something went wrong';
         }

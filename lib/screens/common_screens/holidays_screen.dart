@@ -169,14 +169,18 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
                                       ),
 
                                       Container(
-                                        padding: EdgeInsets.all(20),
+                                        padding: EdgeInsets.only(top: 20,left: 10,right: 10,bottom: 10),
+                                        margin: EdgeInsets.only(top: 15),
                                         child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisAlignment: MainAxisAlignment.start,
                                           children: [
 
                                             const SizedBox(width: 10,),
 
-                                            CustomText.TextSemiBold(holiday.reason,color: AppColors.blackColor),
-
+                                            Expanded(
+                                              child: CustomText.TextSemiBold(holiday.reason,color: AppColors.blackColor),
+                                            )
 
                                           ],
                                         ),

@@ -494,7 +494,6 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
     required DateTime date,
   }) async {
     final pdf = pw.Document();
-
     pdf.addPage(
       pw.Page(
         build: (pw.Context context) {
@@ -584,6 +583,7 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
 
     final totalDue = data?['totalDue'] ?? 0;
     final totalInvoice = data?['totalInvoice'] ?? 0;
+    final totalReceipt = data?['totalReceipt'] ?? 0;
 
     if (feeDetails.isEmpty) {
       return const Center(
@@ -610,6 +610,7 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
             DataColumn(label: Text("Fee Type")),
             DataColumn(label: Text("Net Due")),
             DataColumn(label: Text("Total Invoice")),
+            DataColumn(label: Text("Receipt")),
             DataColumn(label: Text("Session Year")),
           ],
           rows: [
@@ -619,6 +620,7 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
                   DataCell(Text(item['feeType']?.toString() ?? "-")),
                   DataCell(Text(item['netDue']?.toString() ?? "0")),
                   DataCell(Text(item['totalInvoice']?.toString() ?? "0")),
+                  DataCell(Text(item['receipt']?.toString() ?? "0")),
                   DataCell(Text(item['sessionYear']?.toString() ?? "-")),
                 ],
               ),
@@ -642,7 +644,13 @@ class _ParentOldReceiptsScreenState extends State<ParentOldReceiptsScreen>
                 ),
                 DataCell(
                   Text(
-                    totalInvoice.toString(),
+                    totalDue.toString(),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataCell(
+                  Text(
+                    totalReceipt.toString(),
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),

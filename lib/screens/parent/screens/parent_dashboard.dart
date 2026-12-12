@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:developer';
 import 'package:flutter/material.dart';
+import 'package:focus_detector/focus_detector.dart';
 import 'package:http/http.dart' as http;
 import 'package:payu_checkoutpro_flutter/PayUConstantKeys.dart';
 import 'package:payu_checkoutpro_flutter/payu_checkoutpro_flutter.dart';
@@ -9,6 +10,7 @@ import 'package:school_nx_pro/screens/parent/screens/parent_homework_screen.dart
 import 'package:school_nx_pro/screens/parent/screens/parent_old_receipts_screen.dart';
 import 'package:school_nx_pro/screens/parent/screens/parent_result_screen.dart';
 import 'package:school_nx_pro/utils/StringUtils.dart';
+import 'package:school_nx_pro/utils/utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:school_nx_pro/components/app_button.dart';
 import 'package:school_nx_pro/components/app_card.dart';
@@ -40,6 +42,8 @@ import '../../../utils/safe_logout.dart';
 import '../../auth/login_screen.dart';
 import '../../auth/select_institute_screen.dart';
 import '../../auth/select_student_screen.dart';
+import '../../common_screens/profile_avatar.dart';
+import '../../common_screens/profile_service.dart';
 import '../../common_screens/rules_regulation_screen.dart';
 import '../../common_screens/school_circular_screen.dart';
 
@@ -92,7 +96,6 @@ class ParentDashboard extends StatefulWidget {
 
 class _ParentDashboardState extends State<ParentDashboard>
     implements PayUCheckoutProProtocol {
-  // String? parentName;
   String studentId = '';
 
   ParentDashboardProvider parentDashboardProvider = ParentDashboardProvider();
@@ -101,250 +104,83 @@ class _ParentDashboardState extends State<ParentDashboard>
   late SchoolCircularProvider schoolCircularProvider;
 
   bool loading = true;
-  List<EventGallery> events = [];
-  Map<String, dynamic>? _cachedMatchingChild;
-  String? _cachedStudentId;
-  int? _cachedChildrenLength;
 
   late PayUCheckoutProFlutter _payUCheckoutPro;
 
   String _paymentTxnId = '';
-
   bool _isStartingPayment = false;
-
   bool _isConfirming = false;
+
+  int selectedIndex = 0;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
     super.initState();
-    parentDashboardProvider = Provider.of<ParentDashboardProvider>(context, listen: false);
+    parentDashboardProvider =
+        Provider.of<ParentDashboardProvider>(context, listen: false);
     holidayProvider = Provider.of<HolidayProviders>(context, listen: false);
     homeworkProvider = Provider.of<HomeworkProviders>(context, listen: false);
-    schoolCircularProvider = Provider.of<SchoolCircularProvider>(context, listen: false);
+    schoolCircularProvider =
+        Provider.of<SchoolCircularProvider>(context, listen: false);
 
     _payUCheckoutPro = PayUCheckoutProFlutter(this);
 
     _initializeData();
   }
 
-  Map<String, dynamic>? _getMatchingChild() {
-    final childrenLength = widget.children.length;
-    if (_cachedStudentId != studentId ||
-        _cachedMatchingChild == null ||
-        _cachedChildrenLength != childrenLength) {
-      try {
-        _cachedMatchingChild = widget.children.firstWhere(
-              (child) => child["studentId"]?.toString() == studentId.toString(),
-          orElse: () => <String, dynamic>{},
-        );
-        _cachedStudentId = studentId;
-        _cachedChildrenLength = childrenLength;
-
-        if (_cachedMatchingChild != null && _cachedMatchingChild!.isEmpty) {
-          _cachedMatchingChild = null;
-        }
-      } catch (e) {
-        _cachedMatchingChild = null;
-      }
-    }
-    return _cachedMatchingChild;
-  }
+  // ---------------------------------------------------------------
+  // DATA LOADING
+  // ---------------------------------------------------------------
 
   Future<void> _initializeData() async {
-    studentId = await MySharedPreferences.instance.getStringValue('studentId') ?? '';
+    final id = await MySharedPreferences.instance.getStringValue('studentId') ??
+        '';
+    if (!mounted) return;
+    studentId = id;
 
-    _loadCachedEvents();
+    ProfileService.instance.fetch();
 
-    if (mounted) {
-      setState(() {
-        loading = false;
-      });
-    }
-
-    _loadDataInBackground();
+    await _loadAll(id);
   }
 
-  Future<void> _loadCachedEvents() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final cachedEventsJson = prefs.getString('cached_events');
-      debugPrint("cachedEventJson : $cachedEventsJson");
-      if (cachedEventsJson != null) {
-        final List<dynamic> decoded = json.decode(cachedEventsJson);
-        final cachedEvents = decoded.map((e) => EventGallery.fromJson(e)).toList();
-        if (mounted && cachedEvents.isNotEmpty) {
-          setState(() {
-            events = cachedEvents;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint("Error loading cached events: $e");
-    }
+  Future<void> _onStudentChanged(String newStudentId) async {
+    if (!mounted) return;
+    studentId = newStudentId;
+    await _loadAll(newStudentId);
   }
 
-  Future<void> _loadDataInBackground() async {
+  Future<void> _loadAll(String id) async {
+    if (!mounted) return;
+    setState(() => loading = true);
+
     try {
+      holidayProvider.getHoliday(id);
       await Future.wait([
         parentDashboardProvider.getStudentDetails(),
-        homeworkProvider.fetchHomework(studentId),
-        // schoolCircularProvider.getSchoolCircular(),
-        // _loadEventData(),
+        homeworkProvider.fetchHomework(id),
       ]);
-    } catch (e) {
-      debugPrint("Error loading dashboard data: $e");
+    } catch (e, st) {
+      log("Dashboard load error: $e", name: '_loadAll');
+      log(st.toString(), name: '_loadAll stack');
+      scaffoldMessage(message: "Unable to load data. Please try again.");
     }
 
-    // Update UI when data is ready
-    if (mounted) {
-      setState(() {});
-    }
+
+    if (!mounted || id != studentId) return;
+    setState(() => loading = false);
   }
 
-  Future<void> _loadEventData() async {
-    try {
-      final loadedEvents = await fetchGalleryData();
-      if (mounted) {
-        setState(() {
-          events = loadedEvents;
-        });
-        // Cache events for next time
-        await _cacheEvents(loadedEvents);
+  Future<void> refreshDashboard() => _loadAll(studentId);
+
+  Map<String, dynamic>? _getMatchingChild() {
+    for (final child in widget.children) {
+      if (child is Map &&
+          child["studentId"]?.toString() == studentId.toString()) {
+        return Map<String, dynamic>.from(child);
       }
-    } catch (e) {
-      debugPrint("Error fetching event data: $e");
     }
-  }
-
-  // Cache events to SharedPreferences
-  Future<void> _cacheEvents(List<EventGallery> eventsToCache) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final eventsJson = json.encode(eventsToCache.map((e) => {
-        'eventId': e.eventId,
-        'eventName': e.eventName,
-        'eventDate': e.eventDate,
-        'images': e.images,
-      }).toList());
-      await prefs.setString('cached_events', eventsJson);
-    } catch (e) {
-      debugPrint("Error caching events: $e");
-    }
-  }
-
-  // Load gallery data with cache support
-  Future<List<EventGallery>> _loadGalleryDataWithCache() async {
-    // If we already have events loaded, return them immediately
-    if (events.isNotEmpty) {
-      return events;
-    }
-    // Otherwise fetch fresh data
-    return await fetchGalleryData();
-  }
-
-  // Build gallery grid widget
-  Widget _buildGalleryGrid(BuildContext context, List<EventGallery> galleryEvents) {
-    final screenSize = MediaQuery.of(context).size;
-    double cardHeight = screenSize.height;
-    int crossAxisCount;
-    double childAspectRatio;
-
-    if (screenSize.width > 800 || screenSize.width >= 800) {
-      crossAxisCount = 5;
-      childAspectRatio = (cardHeight / crossAxisCount) / 100;
-    } else {
-      crossAxisCount = 3;
-      childAspectRatio = (cardHeight / crossAxisCount) / 500;
-    }
-
-    final allImages = galleryEvents
-        .expand((event) => event.images.map((image) => {
-      "url": image,
-      "name": event.eventName,
-      "date": event.eventDate,
-    }))
-        .toList();
-
-    return SizedBox(
-      height: 200,
-      child: GridView.builder(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: crossAxisCount,
-          crossAxisSpacing: 2,
-          mainAxisSpacing: 2,
-          childAspectRatio: childAspectRatio,
-        ),
-        itemCount: allImages.length,
-        itemBuilder: (context, index) {
-          final img = allImages[index];
-          return Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              children: [
-                Stack(
-                  children: [
-                    Container(
-                      width: double.maxFinite,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.all(Radius.circular(10)),
-                      ),
-                      child: GestureDetector(
-                        onTap: () {
-                          ParentGalleryScreen.showImagePopup(context, img['url']!);
-                        },
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: Image.network(
-                            img['url']!,
-                            height: 120,
-                            width: 100,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) {
-                              return const Padding(
-                                padding: EdgeInsets.all(10),
-                                child: Icon(Icons.broken_image, size: 50),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  img['name']!,
-                  style: normalBlack.copyWith(fontSize: 12),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> refreshDashboard() async {
-    // await Future.wait([
-    //   parentDashboardProvider.getStudentDetails(),
-    //   holidayProvider.getHoliday(),
-    //   homeworkProvider.fetchHomework(studentId),
-    //   schoolCircularProvider.getSchoolCircular(),
-    //   _loadEventData(),
-    // ]);
-
-    parentDashboardProvider.getStudentDetails();
-    holidayProvider.getHoliday(studentId);
-    homeworkProvider.fetchHomework(studentId);
-    // schoolCircularProvider.getSchoolCircular();
-    // _loadEventData();
-
-    if (mounted) {
-      setState(() {});
-    }
+    return null;
   }
 
   String formatDate(String dateStr) {
@@ -353,7 +189,91 @@ class _ParentDashboardState extends State<ParentDashboard>
     return DateFormat('dd/MM/yyyy').format(date);
   }
 
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  // ---------------------------------------------------------------
+  // HELPERS (UI)
+  // ---------------------------------------------------------------
+
+  void _openProfile({bool closeDrawer = false}) {
+    if (closeDrawer) Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ProfileScreen(
+          userType: UserType.parent,
+          name: widget.loginData['userName'] ?? 'N/A',
+          firstName: widget.loginData['firstName'] ?? 'N/A',
+          lastName: widget.loginData['lastName'] ?? 'N/A',
+          mobile: widget.loginData['mobileNo'] ?? "+91",
+          type: 'Parent',
+        ),
+      ),
+    ).then((result) {
+      // Profile screen se wapas aane par latest profile fir se lo
+      ProfileService.instance.fetch();
+      if (result != null && result is Map<String, dynamic>) {
+        refreshDashboard();
+      }
+    });
+  }
+
+  String _studentName([ParentDashboardProvider? p]) {
+    return _getMatchingChild()?["studentName"]?.toString() ?? "N/A";
+  }
+
+  // String _studentName(ParentDashboardProvider p) {
+  //   final apiName = p.studentDetails?.profileData.name?.toString().trim();
+  //   if (apiName != null && apiName.isNotEmpty) return apiName;
+  //   return _getMatchingChild()?["studentName"]?.toString() ?? "N/A";
+  // }
+
+  String _financialYear() =>
+      _getMatchingChild()?["yearOfAdmission"]?.toString() ?? "N/A";
+
+  Widget _profileAvatar({double size = 60, VoidCallback? onTap}) {
+    return Container(
+      margin: const EdgeInsets.only(left: 20),
+      height: size,
+      width: size,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(100),
+        // getProfile API ki image (null/error par default image)
+        child: ProfileAvatar(size: size),
+      ),
+    );
+  }
+
+  Widget _studentInfo(ParentDashboardProvider p, Color color) {
+    final formattedDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          CustomText.TextRegular(
+            _studentName(p),
+            fontSize: 14.0,
+            color: color,
+          ),
+          const SizedBox(height: 2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              CustomText.TextMedium("Fin. Year : ", fontSize: 14.0, color: color),
+              const SizedBox(width: 7),
+              CustomText.TextMedium(_financialYear(), fontSize: 14.0, color: color),
+            ],
+          ),
+          const SizedBox(height: 5),
+          CustomText.TextMedium(
+            "Date : $formattedDate",
+            fontSize: 12.0,
+            color: color,
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _createDrawerItem({
     required String image,
@@ -361,16 +281,13 @@ class _ParentDashboardState extends State<ParentDashboard>
     GestureTapCallback? onTap,
     required bool isSelected,
   }) {
-    final selectedBgColor = isSelected
-        ?  AppColors.blue : Colors.transparent;
+    final selectedBgColor = isSelected ? AppColors.blue : Colors.transparent;
     final textColor = isSelected ? AppColors.whiteColor : AppColors.blackColor;
 
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        decoration: BoxDecoration(
-          color: selectedBgColor,
-        ),
+        decoration: BoxDecoration(color: selectedBgColor),
         padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
         child: Row(
           children: [
@@ -389,7 +306,7 @@ class _ParentDashboardState extends State<ParentDashboard>
                 child: CustomText.TextMedium(
                   text,
                   fontSize: 14.0,
-                  color: textColor, // Dynamic text color
+                  color: textColor,
                 ),
               ),
             ),
@@ -398,997 +315,606 @@ class _ParentDashboardState extends State<ParentDashboard>
       ),
     );
   }
-  int selectedIndex = 0;
+
+  Widget _drawerNavItem({
+    required int index,
+    required String image,
+    required String text,
+    required Widget Function() page,
+  }) {
+    return _createDrawerItem(
+      image: image,
+      text: text,
+      isSelected: selectedIndex == index,
+      onTap: () {
+        setState(() {
+          selectedIndex = index;
+          PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
+        });
+        Navigator.pop(context);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => page()));
+      },
+    );
+  }
+
+  Widget _statCard({
+    required String title,
+    required Widget icon,
+    required String value,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AttendanceScreen(
+                userType: UserType.parent,
+                studentId: studentId,
+              ),
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: Colors.white,
+            border: Border.all(color: AppColors.blue, width: 1),
+            boxShadow: const [
+              BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 3)),
+            ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Center(
+                child: CustomText.TextMedium(title, textAlign: TextAlign.center),
+              ),
+              Divider(color: AppColors.colorDADADA),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  icon,
+                  const SizedBox(width: 10.0),
+                  CustomText.TextMedium(value, fontSize: 18.0),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuCard({
+    required String image,
+    required String label,
+    required Widget Function() page,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => page()));
+        },
+        child: Container(
+          padding: const EdgeInsets.all(25),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: Colors.white,
+            border: Border.all(color: AppColors.colorDADADA, width: 1),
+            boxShadow: const [
+              BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 3)),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Image.asset(image, height: 30, width: 30, color: AppColors.blue),
+              const SizedBox(height: 5),
+              CustomText.TextMedium(
+                label,
+                fontSize: 14.0,
+                color: AppColors.blackColor,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> _getChildren(AuthProvider authProvider) async {
+    List<dynamic> children =
+    authProvider.children.isNotEmpty ? authProvider.children : [];
+    if (children.isEmpty) {
+      final childrenString =
+      await MySharedPreferences.instance.getStringValue('childrenList');
+      if (childrenString != null) {
+        try {
+          children = json.decode(childrenString);
+        } catch (e) {
+          children = [];
+        }
+      }
+    }
+    return children;
+  }
+
+  Widget _roleSwitch() {
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        if (!authProvider.hasParentRole || !authProvider.hasEmployeeRole) {
+          return const SizedBox.shrink();
+        }
+
+        final isParent = authProvider.userType.toLowerCase() == 'parent';
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              CustomText.TextMedium(
+                employee,
+                fontSize: 14.0,
+                color: AppColors.blackColor,
+              ),
+              Switch(
+                activeColor: AppColors.blue,
+                value: isParent,
+                onChanged: (value) async {
+                  final success = await authProvider.switchRole(
+                    context,
+                    value ? 'parent' : 'employee',
+                  );
+                  if (!success || !context.mounted) return;
+
+                  // Role badla: purana profile hatao, naye role ka profile lao
+                  ProfileService.instance.clear();
+                  ProfileService.instance.fetch();
+
+                  final loginDataString = await MySharedPreferences.instance
+                      .getStringValue('loginRequestData');
+                  if (loginDataString == null) return;
+
+                  try {
+                    final loginData =
+                    json.decode(loginDataString) as Map<String, dynamic>;
+                    final children = await _getChildren(authProvider);
+                    if (!context.mounted) return;
+
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => value
+                            ? SelectStudentScreen(
+                          children: children,
+                          loginData: loginData,
+                        ) as Widget
+                            : SelectInstituteScreen(
+                          institutes: authProvider.instituteNames,
+                          children: children,
+                          loginData: loginData,
+                        ),
+                      ),
+                          (route) => false,
+                    );
+                  } catch (e) {
+                    log("Role switch error: $e", name: '_roleSwitch');
+                  }
+                },
+              ),
+              CustomText.TextMedium(
+                parent,
+                fontSize: 14.0,
+                color: AppColors.blackColor,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // DRAWER
+  // ---------------------------------------------------------------
+
+  Widget _buildDrawer() {
+    return Padding(
+      key: _scaffoldKey,
+      padding: EdgeInsets.zero,
+      child: Drawer(
+        backgroundColor: AppColors.whiteColor,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            // Header - API se aaya selected student ka data
+            Consumer<ParentDashboardProvider>(
+              builder: (context, p, child) {
+                return Container(
+                  height: 180,
+                  padding: const EdgeInsets.only(top: 20),
+                  decoration: const BoxDecoration(
+                    color: AppColors.blue,
+                    borderRadius: BorderRadius.zero,
+                  ),
+                  child: Row(
+                    children: [
+                      _profileAvatar(
+                        onTap: () => _openProfile(closeDrawer: true),
+                      ),
+                      const SizedBox(width: 16),
+                      _studentInfo(p, Colors.white),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+
+            _createDrawerItem(
+              image: AppIcons.dashboard,
+              text: menuDashboard,
+              isSelected: selectedIndex == 0,
+              onTap: () {
+                setState(() {
+                  selectedIndex = 0;
+                  PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
+                });
+                Navigator.pop(context);
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ParentDashboard(
+                      loginData: widget.loginData,
+                      children: widget.children,
+                    ),
+                  ),
+                      (route) => false,
+                );
+              },
+            ),
+
+            _drawerNavItem(
+              index: 1,
+              image: AppIcons.oldReceipt,
+              text: menuOldReceipt,
+              page: () {
+                final child = _getMatchingChild();
+                return ParentOldReceiptsScreen(
+                  studentId: studentId,
+                  studentName: _studentName(parentDashboardProvider),
+                  studentPhone: child?["phone"]?.toString() ?? "N/A",
+                  studentEmail: child?["email"]?.toString() ?? "N/A",
+                  financialYear: _financialYear(),
+                );
+              },
+            ),
+            _drawerNavItem(
+              index: 2,
+              image: AppIcons.attendance,
+              text: menuAttendance,
+              page: () => AttendanceScreen(
+                userType: UserType.parent,
+                studentId: studentId,
+              ),
+            ),
+            _drawerNavItem(
+              index: 3,
+              image: AppIcons.schoolCircular,
+              text: menuEvent,
+              page: () => EventScreen(userType: UserType.parent),
+            ),
+            _drawerNavItem(
+              index: 4,
+              image: AppIcons.holidays,
+              text: menuHoliday,
+              page: () => HolidaysScreen(
+                userType: UserType.parent,
+                studentId: studentId,
+              ),
+            ),
+            _drawerNavItem(
+              index: 5,
+              image: AppIcons.gallery,
+              text: menuGallery,
+              page: () => ParentGalleryScreen(),
+            ),
+            _drawerNavItem(
+              index: 6,
+              image: AppIcons.homeWork,
+              text: menuHomeWork,
+              page: () => ParentHomeworkScreen(
+                userType: UserType.parent,
+                studentId: studentId,
+              ),
+            ),
+            _drawerNavItem(
+              index: 7,
+              image: AppIcons.result,
+              text: menuResult,
+              page: () => ParentResultScreen(),
+            ),
+            _drawerNavItem(
+              index: 8,
+              image: AppIcons.rules,
+              text: menuRules,
+              page: () => RulesRegulationScreen(),
+            ),
+
+            _createDrawerItem(
+              image: AppIcons.logout,
+              text: menuLogout,
+              isSelected: selectedIndex == 9,
+              onTap: () {
+                setState(() {
+                  selectedIndex = 9;
+                  PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
+                });
+                Navigator.pop(context);
+                SafeLogout.logout().then((value) {
+                  // Logout par purana profile data hatao
+                  ProfileService.instance.clear();
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(builder: (context) => const LoginScreen()),
+                        (route) => false,
+                  );
+                });
+              },
+            ),
+
+            _roleSwitch(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // BUILD
+  // ---------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.of(context).size;
-    double cardHeight = MediaQuery.of(context).size.height;
-    int crossAxisCount;
-    double childAspectRatio;
-
-    if (screenSize.width > 800 || screenSize.width >= 800) {
-      crossAxisCount = 5;
-      childAspectRatio = (cardHeight / crossAxisCount) / 100;
-    } else {
-      crossAxisCount = 3;
-      childAspectRatio = (cardHeight / crossAxisCount) / 500;
-    }
-    final matchingChild = _getMatchingChild();
-    final studentName = matchingChild?["studentName"]?.toString() ?? "N/A";
-    final financialYear = matchingChild?["yearOfAdmission"]?.toString() ?? "N/A";
-
-    // Format date once
-    final formattedDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
-
     if (PreferenceUtils.getInt(PREF_DRAWER_INDEX) == -1) {
       selectedIndex = 0;
     } else {
       selectedIndex = PreferenceUtils.getInt(PREF_DRAWER_INDEX);
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.whiteColor,
-      appBar: ParentAppbar(
-        isDash: true,
-        onStudentChanged: (String studentId) {
-          print("student id onChange : $studentId");
-          setState(() {
-            loading = true;
-          });
-          refreshDashboard().then((_) {
-            setState(() {
-              loading = false;
-            });
-          });
-          log("onStudentChanged executed! New Student ID: $studentId");
-        },
-      ),
-      drawerEnableOpenDragGesture: false,
-      // drawer: ParentDrawer(
-      //   studentId: studentId,
-      //   children: widget.children,
-      // ),
-      drawer: Padding(
-        key: _scaffoldKey,
-        padding: EdgeInsets.only(top: 0),
-        child: Drawer(
-          backgroundColor: AppColors.whiteColor,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.zero,
-          ),
-          child: ListView(
-            padding: EdgeInsets.zero,
+    return FocusDetector(
+      onFocusGained: (){
+        ProfileService.instance.fetch();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.whiteColor,
+        appBar: ParentAppbar(
+          isDash: true,
+          onStudentChanged: (String newStudentId) {
+            log("onStudentChanged: $newStudentId");
+            _onStudentChanged(newStudentId);
+          },
+        ),
+        drawerEnableOpenDragGesture: false,
+        drawer: _buildDrawer(),
+        body: loading
+            ? const Center(
+          child: CircularProgressIndicator(color: AppColors.blue),
+        )
+            : SingleChildScrollView(
+          child: Column(
             children: [
-              Container(
-                height: 180,
-                padding: EdgeInsets.only(top: 20),
-                decoration: BoxDecoration(
-                  color: AppColors.blue, // Dark variant for header
-                  borderRadius: BorderRadius.zero,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      margin: const EdgeInsets.only(left: 20),
-                      height: 60,
-                      width: 60,
-                      child: InkWell(
-                        onTap: () {
-                          Navigator.pop(context);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => ProfileScreen(
-                                userType: UserType.parent,
-                                name: widget.loginData['userName'] ?? 'N/A',
-                                firstName: widget.loginData['firstName'] ?? 'N/A',
-                                lastName: widget.loginData['lastName'] ?? 'N/A',
-                                mobile: widget.loginData['mobileNo'] ?? "+91",
-                                type: 'Parent',
+              // Student header
+              Consumer<ParentDashboardProvider>(
+                builder: (context, p, child) {
+                  return Row(
+                    children: [
+                      _profileAvatar(onTap: _openProfile),
+                      const SizedBox(width: 16),
+                      _studentInfo(p, Colors.black),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 30),
+
+              // Present / Absent (API: attendanceData.monthlySummary)
+              Consumer<ParentDashboardProvider>(
+                builder: (context, p, child) {
+                  final summary = p.studentDetails?.attendanceData?.monthlySummary;
+                  final present = summary?.present?.toString() ?? "0";
+                  final absent = summary?.absent?.toString() ?? "0";
+
+                  return Container(
+                    height: MediaQuery.of(context).size.height / 5.3,
+                    width: double.maxFinite,
+                    margin: const EdgeInsets.only(left: 20, right: 20),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 25),
+                      child: Row(
+                        children: [
+                          _statCard(
+                            title: "Present Days\n(This Month)",
+                            icon: const Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                            ),
+                            value: present,
+                          ),
+                          const SizedBox(width: 10.0),
+                          _statCard(
+                            title: "Absent Days\n(This Month)",
+                            icon: Container(
+                              height: 20,
+                              width: 20,
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
                               ),
                             ),
-                          ).then((result) {
-                            if (result != null && result is Map<String, dynamic>) {
-                              refreshDashboard();
-                              setState(() {});
-                            }
-                          });
-                        },
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(100),
-                          child: Image.asset(
-                            AppImages.example,
-                            height: 70,
-                            width: 70,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-
-                          CustomText.TextRegular(
-                            "$studentName",
-                            fontSize: 14.0,
-                            color: Colors.white, // Keep white for header contrast
-                          ),
-                          const SizedBox(height: 2),
-
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-
-                              CustomText.TextMedium(
-                                "Fin. Year : ",
-                                fontSize: 14.0,
-                                color: Colors.white,
-                              ),
-                              const SizedBox(width: 7),
-                              CustomText.TextMedium(
-                                financialYear,
-                                fontSize: 14.0,
-                                color: Colors.white,
-                              ),
-
-                            ],
-                          ),
-
-                          const SizedBox(height: 5),
-                          CustomText.TextMedium(
-                            "Date : $formattedDate",
-                            fontSize: 12.0,
-                            color: Colors.white,
+                            value: absent,
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              _createDrawerItem(
-                image: AppIcons.dashboard,
-                text: menuDashboard,
-                isSelected: selectedIndex == 0,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 0;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ParentDashboard(
-                          loginData: widget.loginData,
-                          children: widget.children,
-                        ),
-                      ),
-                          (route) => false,
-                    );
-                  });
-                },
-              ),
-
-              _createDrawerItem(
-                image: AppIcons.oldReceipt,
-                text: menuOldReceipt,
-                isSelected: selectedIndex == 1,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 1;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => ParentOldReceiptsScreen(
-                        studentId: studentId,
-                        studentName: studentName,
-                        studentPhone: matchingChild?["phone"]?.toString() ?? "N/A",
-                        studentEmail: matchingChild?["email"]?.toString() ?? "N/A",
-                        financialYear: financialYear ?? "N/A",
-                      )),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.attendance,
-                text: menuAttendance,
-                isSelected: selectedIndex == 2,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 2;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          AttendanceScreen(userType: UserType.parent, studentId: studentId)
-                      ),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.schoolCircular,
-                text: menuEvent,
-                isSelected: selectedIndex == 3,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 3;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          EventScreen(userType: UserType.parent)
-                      ),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.holidays,
-                text: menuHoliday,
-                isSelected: selectedIndex == 4,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 4;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    debugPrint("holiday clicked");
-
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          HolidaysScreen(userType: UserType.parent,studentId: studentId)
-                      ),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.gallery,
-                text: menuGallery,
-                isSelected: selectedIndex == 5,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 5;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          ParentGalleryScreen()
-                      ),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.homeWork,
-                text: menuHomeWork,
-                isSelected: selectedIndex == 6,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 6;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          ParentHomeworkScreen(userType: UserType.parent, studentId: studentId)
-                      ),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.result,
-                text: menuResult,
-                isSelected: selectedIndex == 7,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 7;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          ParentResultScreen()
-                      ),
-                    );
-                  });
-                },
-              ),
-              _createDrawerItem(
-                image: AppIcons.rules,
-                text: menuRules,
-                isSelected: selectedIndex == 8,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 8;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) =>
-                          RulesRegulationScreen()
-                      ),
-                    );
-                  });
-                },
-              ),
-
-              _createDrawerItem(
-                image: AppIcons.logout,
-                text: menuLogout,
-                isSelected: selectedIndex == 9,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 9;
-                    PreferenceUtils.saveInt(PREF_DRAWER_INDEX, selectedIndex);
-                    Navigator.pop(context);
-                    SafeLogout.logout().then((value) {
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const LoginScreen(),
-                        ),
-                            (route) => false,
-                      );
-                    });
-                  });
-                },
-              ),
-
-              Consumer<AuthProvider>(
-                builder: (context, authProvider, child) {
-                  // Only show switch if user has both roles
-                  if (!authProvider.hasParentRole || !authProvider.hasEmployeeRole) {
-                    return const SizedBox.shrink();
-                  }
-
-                  debugPrint("userType : ${authProvider.userType.toLowerCase()}");
-
-                  final isParent = authProvider.userType.toLowerCase() == 'parent';
-                  debugPrint("isParent : ${isParent}");
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 15),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        CustomText.TextMedium(
-                          employee,
-                          fontSize: 14.0,
-                          color: AppColors.blackColor,
-                        ),
-
-                        Switch(
-                          activeColor: AppColors.blue,
-                          value: isParent,
-                          onChanged: (value) async {
-
-                            if (value) {
-
-                              final success = await authProvider.switchRole(context,'parent');
-                              debugPrint("success parent : $success");
-
-                              if (success && context.mounted) {
-                                // Navigate to SelectStudentScreen
-                                final loginDataString = await MySharedPreferences.instance
-                                    .getStringValue('loginRequestData');
-                                if (loginDataString != null) {
-                                  try {
-                                    final loginData = json.decode(loginDataString) as Map<String, dynamic>;
-                                    // Get children from authProvider or SharedPreferences
-                                    List<dynamic> children = authProvider.children.isNotEmpty
-                                        ? authProvider.children
-                                        : [];
-                                    if (children.isEmpty) {
-                                      final childrenString = await MySharedPreferences.instance
-                                          .getStringValue('childrenList');
-                                      if (childrenString != null) {
-                                        try {
-                                          children = json.decode(childrenString);
-                                        } catch (e) {
-                                          children = [];
-                                        }
-                                      }
-                                    }
-                                    if (context.mounted) {
-                                      Navigator.pushAndRemoveUntil(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => SelectStudentScreen(
-                                            children: children,
-                                            loginData: loginData,
-                                          ),
-                                        ),
-                                            (route) => false,
-                                      );
-                                    }
-                                  } catch (e) {
-                                    // Handle error
-                                  }
-                                }
-                              }
-                            } else {
-                              // Switching to Employee role
-                              final success = await authProvider.switchRole(context,'employee');
-                              if (success && context.mounted) {
-                                // Navigate to SelectInstituteScreen
-                                final loginDataString = await MySharedPreferences.instance
-                                    .getStringValue('loginRequestData');
-                                if (loginDataString != null) {
-                                  try {
-                                    final loginData = json.decode(loginDataString) as Map<String, dynamic>;
-                                    // Use instituteNames from authProvider directly
-                                    final institutes = authProvider.instituteNames;
-                                    // Get children from authProvider or SharedPreferences
-                                    List<dynamic> children = authProvider.children.isNotEmpty
-                                        ? authProvider.children
-                                        : [];
-                                    if (children.isEmpty) {
-                                      final childrenString = await MySharedPreferences.instance
-                                          .getStringValue('childrenList');
-                                      if (childrenString != null) {
-                                        try {
-                                          children = json.decode(childrenString);
-                                        } catch (e) {
-                                          children = [];
-                                        }
-                                      }
-                                    }
-                                    if (context.mounted) {
-                                      Navigator.pushAndRemoveUntil(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => SelectInstituteScreen(
-                                            institutes: institutes,
-                                            children: children,
-                                            loginData: loginData,
-                                          ),
-                                        ),
-                                            (route) => false,
-                                      );
-                                    }
-                                  } catch (e) {
-                                    // Handle error
-                                  }
-                                }
-                              }
-                            }
-                          },
-                        ),
-                        CustomText.TextMedium(
-                          parent,
-                          fontSize: 14.0,
-                          color: AppColors.blackColor, // Dynamic text color
-                        ),
-
-                      ],
-                    ),
                   );
                 },
+              ),
+
+              Container(
+                transform: Matrix4.translationValues(0.0, -25.0, 0.0),
+                width: double.maxFinite,
+                decoration: const BoxDecoration(
+                  color: AppColors.whiteColor,
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(0),
+                    topRight: Radius.circular(20),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: CustomText.TextMedium("Fee Details", fontSize: 18.0),
+                      ),
+                      const SizedBox(height: 10),
+                      dueFeesCard(context, parentDashboardProvider),
+                      const SizedBox(height: 20),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          "Home Work",
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _buildHomeworkCard(),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          _menuCard(
+                            image: AppIcons.holidays,
+                            label: menuHoliday,
+                            page: () => HolidaysScreen(
+                              userType: UserType.parent,
+                              studentId: studentId,
+                            ),
+                          ),
+                          const SizedBox(width: 20),
+                          _menuCard(
+                            image: AppIcons.schoolCircular,
+                            label: menuEvent,
+                            page: () => EventScreen(userType: UserType.parent),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          _menuCard(
+                            image: AppIcons.gallery,
+                            label: menuGallery,
+                            page: () => ParentGalleryScreen(),
+                          ),
+                          const SizedBox(width: 20),
+                          _menuCard(
+                            image: AppIcons.result,
+                            label: menuResult,
+                            page: () => ParentResultScreen(),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
       ),
-      body: loading
-          ?  Center(child: Container())
-          : SingleChildScrollView(
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(left: 20),
-                  height: 60,
-                  width: 60,
-                  child: InkWell(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => ProfileScreen(
-                            userType: UserType.parent,
-                            name: widget.loginData['userName'] ?? 'N/A',
-                            firstName: widget.loginData['firstName'] ?? 'N/A',
-                            lastName: widget.loginData['lastName'] ?? 'N/A',
-                            mobile: widget.loginData['mobileNo'] ?? "+91",
-                            type: 'Parent',
-                          ),
-                        ),
-                      ).then((result) {
-                        if (result != null && result is Map<String, dynamic>) {
-                          refreshDashboard();
-                          setState(() {});
-                        }
-                      });
-                    },
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(100),
-                      child: Image.asset(
-                        AppImages.example,
-                        height: 70,
-                        width: 70,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
+    );
+  }
+
+  Widget _buildHomeworkCard() {
+    return Consumer<HomeworkProviders>(
+      builder: (context, homeworkProviders, child) {
+        final hw = homeworkProviders.homework;
+        if (hw == null) {
+          if (homeworkProviders.isLoading &&
+              homeworkProviders.homeworkList.isEmpty) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return const Center(child: Text("No homework found"));
+        }
+
+        return Container(
+          height: 120,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: Colors.white,
+            boxShadow: const [
+              BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 3)),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                decoration: const BoxDecoration(
+                  color: AppColors.blue,
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(7),
+                    topRight: Radius.circular(7),
                   ),
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-
-                      CustomText.TextRegular(
-                        "$studentName",
-                        fontSize: 14.0,
-                        color: Colors.black, // Keep white for header contrast
-                      ),
-                      const SizedBox(height: 2),
-
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-
-                          CustomText.TextMedium(
-                            "Fin. Year : ",
-                            fontSize: 14.0,
-                            color: Colors.black, // Keep white for header contrast
-                          ),
-                          const SizedBox(width: 7),
-                          CustomText.TextMedium(
-                            financialYear,
-                            fontSize: 14.0,
-                            color: Colors.black, // Keep white for header contrast
-                          ),
-
-                        ],
-                      ),
-
-                      const SizedBox(height: 5),
-                      CustomText.TextMedium(
-                        "Date : $formattedDate",
-                        fontSize: 12.0,
-                        color: Colors.black, // Keep white for header contrast
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 30),
-            Container(
-              height: MediaQuery.of(context).size.height / 5.3,
-              width: double.maxFinite,
-              margin: EdgeInsets.only(left: 20,right: 20),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 25),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => AttendanceScreen(userType: UserType.parent, studentId: studentId),
-                              // const ParentAttendanceScreen(),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            color: Colors.white,
-                            border: Border.all(color: AppColors.blue, width: 1),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black12,
-                                blurRadius: 4,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Center(
-                                child: CustomText.TextMedium("Total Present Days",textAlign: TextAlign.center),
-                              ),
-                              Divider(color: AppColors.colorDADADA),
-                              const SizedBox(height: 10,),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.check_circle,
-                                    color: Colors.green,
-                                  ),
-                                  const SizedBox(width: 10.0,),
-                                  CustomText.TextMedium(
-                                      "263",fontSize: 18.0
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    CustomText.TextSemiBold(
+                      hw.subjectName,
+                      fontSize: 14.0,
+                      color: AppColors.whiteColor,
                     ),
-                    const SizedBox(width: 10.0,),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => AttendanceScreen(userType: UserType.parent, studentId: studentId),
-                              // const ParentAttendanceScreen(),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            color: Colors.white,
-                            border: Border.all(color: AppColors.blue, width: 1),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black12,
-                                blurRadius: 4,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Center(
-                                child: CustomText.TextMedium("Total Absent Days",textAlign: TextAlign.center),
-                              ),
-                              Divider(color: AppColors.colorDADADA),
-                              const SizedBox(height: 10,),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    height: 20,
-                                    width: 20,
-                                    decoration: const BoxDecoration(
-                                      color: Colors.red,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Center(
-                                      child: Icon(
-                                        Icons.close_rounded,
-                                        color: Colors.white,
-                                        size: 20,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10.0,),
-                                  CustomText.TextMedium(
-                                    "29",
-                                    fontSize: 18.0,
-                                  ),
-                                ],
-                              )
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
+                    CustomText.TextSemiBold(
+                      formatDate(hw.homeWorkDate),
+                      fontSize: 14.0,
+                      color: AppColors.whiteColor,
+                    ),
                   ],
                 ),
               ),
-            ),
-            Container(
-              transform: Matrix4.translationValues(0.0, -25.0, 0.0),
-              // height: MediaQuery.of(context).size.height / 1.2,
-              width: double.maxFinite,
-              decoration: const BoxDecoration(
-                color: AppColors.whiteColor,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(0),
-                  topRight: Radius.circular(20),
-                ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(left: 10),
+                child: _rowItem("Title", hw.homeWorkName),
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    Align(
-                        alignment: Alignment.centerLeft,
-                        child: CustomText.TextMedium("Fee Details", fontSize: 18.0, )),
-                    SizedBox(height: 10),
-                    dueFeesCard(context, parentDashboardProvider,studentName),
-                    SizedBox(height: 20),
-                    Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text("Home Work", style: TextStyle(color: Colors.black, fontSize: 18, fontWeight: FontWeight.w600))),
-                    SizedBox(height: 10),
-                    Consumer<HomeworkProviders>(
-                      builder: (context, homeworkProviders, child) {
-                        // Show cached data immediately, only show spinner if no data at all
-                        final hw = homeworkProviders.homework;
-                        if (hw == null) {
-                          // Only show loading if we're loading AND have no cached data
-                          if (homeworkProviders.isLoading && homeworkProviders.homeworkList.isEmpty) {
-                            return const Center(child: CircularProgressIndicator());
-                          }
-                          return const Center(child: Text("No homework found"));
-                        }
-
-                        return Container(
-                          height: 120,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            color: Colors.white,
-                            // border: Border.all(color: AppColors.blue, width: 2),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black12,
-                                blurRadius: 4,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                                decoration: BoxDecoration(
-                                    color: AppColors.blue,
-                                    borderRadius: BorderRadius.only(topLeft: Radius.circular(7), topRight: Radius.circular(7))
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    CustomText.TextSemiBold(hw.subjectName,fontSize: 14.0,color: AppColors.whiteColor),
-                                    CustomText.TextSemiBold(formatDate(hw.homeWorkDate),fontSize: 14.0,color: AppColors.whiteColor),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Padding(
-                                padding: const EdgeInsets.only(left: 10),
-                                child: _rowItem("Title", hw.homeWorkName),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.only(left: 10),
-                                child: _rowItem("Due On", formatDate(hw.homeWorkDueOnDate)),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    SizedBox(height: 20),
-
-                    Row(
-                      children: [
-
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (context) =>
-                                    HolidaysScreen(userType: UserType.parent,studentId: studentId,)
-                                ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(25),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                color: Colors.white,
-                                border: Border.all(color: AppColors.colorDADADA, width: 1),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Image.asset(
-                                    AppIcons.holidays,
-                                    height: 30,
-                                    width: 30,
-                                    color: AppColors.blue,
-                                  ),
-                                  const SizedBox(height: 5,),
-                                  CustomText.TextMedium(
-                                    menuHoliday,
-                                    fontSize: 14.0,
-                                    color: AppColors.blackColor, // Dynamic text color
-                                  )
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(width: 20,),
-
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (context) =>
-                                    EventScreen(userType: UserType.parent)
-                                ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(25),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                color: Colors.white,
-                                border: Border.all(color: AppColors.colorDADADA, width: 1),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Image.asset(
-                                    AppIcons.schoolCircular,
-                                    height: 30,
-                                    width: 30,
-                                    color: AppColors.blue,
-                                  ),
-                                  const SizedBox(height: 5,),
-                                  CustomText.TextMedium(
-                                    menuEvent,
-                                    fontSize: 14.0,
-                                    color: AppColors.blackColor, // Dynamic text color
-                                  )
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
-
-                      ],
-                    ),
-
-                    const SizedBox(height: 20,),
-
-                    Row(
-                      children: [
-
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (context) =>
-                                    ParentGalleryScreen()
-                                ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(25),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                color: Colors.white,
-                                border: Border.all(color: AppColors.colorDADADA, width: 1),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Image.asset(
-                                    AppIcons.gallery,
-                                    height: 30,
-                                    width: 30,
-                                    color: AppColors.blue,
-                                  ),
-                                  const SizedBox(height: 5,),
-                                  CustomText.TextMedium(
-                                    menuGallery,
-                                    fontSize: 14.0,
-                                    color: AppColors.blackColor, // Dynamic text color
-                                  )
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(width: 20,),
-
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (context) =>
-                                    ParentResultScreen()
-                                ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(25),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                color: Colors.white,
-                                border: Border.all(color: AppColors.colorDADADA, width: 1),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Image.asset(
-                                    AppIcons.result,
-                                    height: 30,
-                                    width: 30,
-                                    color: AppColors.blue,
-                                  ),
-                                  const SizedBox(height: 5,),
-                                  CustomText.TextMedium(
-                                    menuResult,
-                                    fontSize: 14.0,
-                                    color: AppColors.blackColor, // Dynamic text color
-                                  )
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                      ],
-                    ),
-
-                  ],
-                ),
+              Padding(
+                padding: const EdgeInsets.only(left: 10),
+                child: _rowItem("Due On", formatDate(hw.homeWorkDueOnDate)),
               ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1397,18 +923,18 @@ class _ParentDashboardState extends State<ParentDashboard>
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
         children: [
-          Expanded(flex: 2, child: CustomText.TextSemiBold("$title :", )),
+          Expanded(flex: 2, child: CustomText.TextSemiBold("$title :")),
           Expanded(flex: 4, child: CustomText.TextRegular(value ?? "-")),
         ],
       ),
     );
   }
 
-  Card dueFeesCard(
-      BuildContext context,
-      ParentDashboardProvider provider, String studentName,
-      ) {
+  // ---------------------------------------------------------------
+  // FEES CARD + PAYMENT POPUP
+  // ---------------------------------------------------------------
 
+  Card dueFeesCard(BuildContext context, ParentDashboardProvider provider) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(
@@ -1417,6 +943,9 @@ class _ParentDashboardState extends State<ParentDashboard>
       ),
       child: Consumer<ParentDashboardProvider>(
         builder: (context, student, child) {
+          final remaining = student.studentDetails?.feeData.remainingAmount;
+          final remainingText = remaining?.toString() ?? "0";
+
           return Container(
             height: MediaQuery.of(context).size.height / 9.5,
             width: double.maxFinite,
@@ -1431,55 +960,35 @@ class _ParentDashboardState extends State<ParentDashboard>
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(left: 12),
-                    child: Text(
-                      // student.studentDetails?.studentDetails.studentName ?? "N/A",
-                      studentName ?? "N/A",
-                      style: boldBlack,
-                    ),
+                    child: Text(_studentName(student), style: boldBlack),
                   ),
                 ),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-
-                      CustomText.TextMedium(
-                        "Net Due",
-                      ),
-                      student.studentDetails?.feeData.remainingAmount.toString() == null ?
-                      Container() :
-                      CustomText.TextMedium(
-                        "₹ ${student.studentDetails?.feeData.remainingAmount.toString()}",
-                      ),
+                      CustomText.TextMedium("Net Due"),
+                      CustomText.TextMedium("₹ $remainingText"),
                     ],
                   ),
                 ),
                 GestureDetector(
                   onTap: () {
-                    debugPrint("Student Details : ${student.studentDetails?.profileData}");
-
-                    showFeesPaymentPopup(
-                      context,
-                      provider,
-                      student.studentDetails?.feeData.remainingAmount.toString() ?? "0",
-                    );
+                    showFeesPaymentPopup(context, provider, remainingText);
                   },
                   child: Container(
                     height: 50,
-                    margin: EdgeInsets.only(right: 10),
+                    margin: const EdgeInsets.only(right: 10),
                     width: MediaQuery.of(context).size.width / 4.3,
                     decoration: const BoxDecoration(
-                      // color: AppColors.blue,
                       color: AppColors.textHintColor,
-                      borderRadius: BorderRadius.all(
-                        Radius.circular(25),
-                      ),
+                      borderRadius: BorderRadius.all(Radius.circular(25)),
                     ),
                     child: Center(
                       child: CustomText.TextMedium(
-                          "Pay",
-                          fontSize: 15.0,
-                          color: AppColors.whiteColor
+                        "Pay",
+                        fontSize: 15.0,
+                        color: AppColors.whiteColor,
                       ),
                     ),
                   ),
@@ -1508,9 +1017,7 @@ class _ParentDashboardState extends State<ParentDashboard>
       context: rootContext,
       builder: (BuildContext dialogContext) {
         return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
           child: StatefulBuilder(
             builder: (context, setState) {
               return Column(
@@ -1522,14 +1029,9 @@ class _ParentDashboardState extends State<ParentDashboard>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Fees Payment',
-                          style: boldBlack,
-                        ),
+                        Text('Fees Payment', style: boldBlack),
                         IconButton(
-                          onPressed: () {
-                            Navigator.pop(dialogContext);
-                          },
+                          onPressed: () => Navigator.pop(dialogContext),
                           icon: const Icon(
                             Icons.close,
                             color: Colors.black54,
@@ -1568,9 +1070,7 @@ class _ParentDashboardState extends State<ParentDashboard>
                           buttonText: "Cancel",
                           backgroundColor: Colors.black54,
                           padding: const EdgeInsets.symmetric(vertical: 10),
-                          onTap: () {
-                            Navigator.pop(dialogContext);
-                          },
+                          onTap: () => Navigator.pop(dialogContext),
                         ),
                       ),
                       const SizedBox(width: 15),
@@ -1624,8 +1124,13 @@ class _ParentDashboardState extends State<ParentDashboard>
     );
   }
 
+  // ---------------------------------------------------------------
+  // PAYMENT (PayU)
+  // ---------------------------------------------------------------
+
   Future<Map<String, String>> _authHeaders() async {
-    final token = await MySharedPreferences.instance.getStringValue("token") ?? "";
+    final token =
+        await MySharedPreferences.instance.getStringValue("token") ?? "";
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -1692,7 +1197,7 @@ class _ParentDashboardState extends State<ParentDashboard>
     try {
       final res = await http
           .post(
-        Uri.parse(payUConfirmApiUrl), // = .../api/confirm.php
+        Uri.parse(payUConfirmApiUrl),
         headers: await _authHeaders(),
         body: jsonEncode({'txnId': txnId}),
       )
@@ -1743,7 +1248,8 @@ class _ParentDashboardState extends State<ParentDashboard>
         scaffoldMessage(message: "Payment Failed");
       } else if (status == 'flagged') {
         scaffoldMessage(
-          message: "Payment received but under review. Please contact the school office.",
+          message:
+          "Payment received but under review. Please contact the school office.",
         );
       } else {
         scaffoldMessage(message: fallbackMessage);
@@ -1779,9 +1285,9 @@ class _ParentDashboardState extends State<ParentDashboard>
       final child = _getMatchingChild();
       final order = await _createOrder(
         parsedAmount,
-        studentName: provider.studentDetails?.profileData.name?.toString().trim().isNotEmpty == true
-            ? provider.studentDetails!.profileData.name.toString().trim()
-            : (child?["studentName"]?.toString() ?? ''),
+        studentName: _studentName(provider) == "N/A"
+            ? ''
+            : _studentName(provider),
         email: child?["email"]?.toString() ?? '',
         phone: child?["phone"]?.toString() ?? '',
       );
@@ -1852,20 +1358,22 @@ class _ParentDashboardState extends State<ParentDashboard>
       )
           .timeout(const Duration(seconds: 20));
 
-      debugPrint("hash res : ${res.statusCode} (${hashName})");
+      debugPrint("hash res : ${res.statusCode} ($hashName)");
 
       String generatedHash = '';
       if (res.statusCode == 200) {
         final data = _decodeJson(res.body);
         generatedHash = data?['hash']?.toString() ?? '';
       } else {
-        log("Hash API failed: ${res.statusCode} ${res.body}", name: 'generateHash');
+        log("Hash API failed: ${res.statusCode} ${res.body}",
+            name: 'generateHash');
       }
 
       if (generatedHash.isEmpty) {
         log("Empty hash for $hashName", name: 'generateHash');
         if (hashName == 'payment') {
-          scaffoldMessage(message: "Payment could not be initiated. Please try again.");
+          scaffoldMessage(
+              message: "Payment could not be initiated. Please try again.");
         }
         return;
       }
@@ -1876,7 +1384,8 @@ class _ParentDashboardState extends State<ParentDashboard>
       log("generateHash error: $e", name: 'generateHash');
       log(stackTrace.toString(), name: 'generateHash stack');
       if (hashName == 'payment') {
-        scaffoldMessage(message: "Payment could not be initiated. Please try again.");
+        scaffoldMessage(
+            message: "Payment could not be initiated. Please try again.");
       }
     }
   }
@@ -1905,7 +1414,8 @@ class _ParentDashboardState extends State<ParentDashboard>
   @override
   void onError(Map? response) {
     log("PayU Error: $response", name: 'onError');
-    _confirmAndRefresh(retry: false, fallbackMessage: "Something went wrong. Please try again.");
+    _confirmAndRefresh(
+        retry: false, fallbackMessage: "Something went wrong. Please try again.");
   }
 
   @override

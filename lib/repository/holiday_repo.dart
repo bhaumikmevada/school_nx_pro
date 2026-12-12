@@ -10,7 +10,7 @@ class HolidayRepo extends BaseRepository {
         await MySharedPreferences.instance.getStringValue("instituteId");
     
     final params = '?instituteId=${instituteId ?? "10085"}';
-    final response = await getHttp(api: ApiUrls.holiday + params);
+    final response = await getHttp(api: ApiUrls.holiday + params,token: true);
     log(response.body, name: 'response getHolidayApi');
     return json.decode(response.body);
   }

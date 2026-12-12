@@ -25,6 +25,8 @@ class ApiUrls {
   // static final payUGenerateHash = "${baseUrl}payu/generate-hash";
   // static final payUGenerateHash = "${baseUrl}payu/generate-hash-prod";
   // static final payUGenerateHash = "${payuUrl}payu/payu_php_demo/payu_hash.php";
+  static const getProfile = "getProfile";
+  static const updateProfile = "updateProfile";
 
 
   // Results

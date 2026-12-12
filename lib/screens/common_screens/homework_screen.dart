@@ -542,6 +542,7 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
               context,
               MaterialPageRoute(
                 builder: (context) => const EmployeeDashboard(
+                  selectedInstitute: "",
                   institutes: [], children: [], loginData: {},
                 ),
               ),
@@ -556,6 +557,7 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (context) => const EmployeeDashboard(
+                    selectedInstitute: "",
                     institutes: [], children: [], loginData: {},
                   ),
                 ),
@@ -676,7 +678,8 @@ class _HomeworkCardWidget extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _infoRow("Title", homework['homeWorkName']?.toString() ?? homework['title']?.toString() ?? '-'),
-                _infoRow("Due On", homework['homeWorkDueOnDate']?.toString() ?? homework['toDate']?.toString() ?? '-'),
+                _infoRow("Due On", Utils.convertDateFormat(inputDate: homework['homeWorkDueOnDate']?.toString() ?? homework['homeWorkDueOnDate']?.toString() ?? '',
+                    inputFormat: "yyyy-MM-dd'T'HH:mm:ss", outputFormat: "dd/MM/yyyy")),
                 _attachmentRow(context, homework),
                 _infoRow("Description", homework['homeWorkDescription']?.toString() ?? ''),
 
