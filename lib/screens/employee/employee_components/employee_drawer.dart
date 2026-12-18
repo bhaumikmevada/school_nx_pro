@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:school_nx_pro/provider/auth_provider.dart';
 import 'package:school_nx_pro/provider/employee_dashboard_provider.dart';
 import 'package:school_nx_pro/screens/auth/login_screen.dart';
 import 'package:school_nx_pro/screens/common_screens/homework_screen.dart';
@@ -17,7 +16,7 @@ import 'package:school_nx_pro/utils/CustomText.dart';
 import 'package:school_nx_pro/utils/enum.dart';
 import 'package:school_nx_pro/utils/safe_logout.dart';
 
-import '../../../components/scaffold_message.dart';
+import '../../../repository/role_switch.dart';
 
 class EmployeeDrawer extends StatelessWidget {
   final List<dynamic> children;
@@ -161,72 +160,33 @@ class EmployeeDrawer extends StatelessWidget {
                     title: "Rules & Regulations",
                     page: const RulesRegulationScreen(),
                   ),
-                  Column(
-                    children: [
-                      GestureDetector(
-                        onTap: () {
-                          SafeLogout.logout().then((value) {
-                            Navigator.pushAndRemoveUntil(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const LoginScreen(),
-                              ),
-                                  (route) => false,
-                            );
-                          });
-                        },
-                        child: ListTile(
-                          leading: SizedBox(
-                            height: 30,
-                            width: 30,
-                            child: Image.asset(AppIcons.logout),
+                  GestureDetector(
+                    onTap: () {
+                      SafeLogout.logout().then((value) {
+                        if (!context.mounted) return;
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const LoginScreen(),
                           ),
-                          title: Text(
-                            "Log Out",
-                            style: boldBlack.copyWith(fontSize: 18),
-                          ),
-                        ),
+                              (route) => false,
+                        );
+                      });
+                    },
+                    child: ListTile(
+                      leading: SizedBox(
+                        height: 30,
+                        width: 30,
+                        child: Image.asset(AppIcons.logout),
                       ),
-                      Consumer<AuthProvider>(
-                        builder: (context, authProvider, child) {
-                          if (!authProvider.hasParentRole ||
-                              !authProvider.hasEmployeeRole) {
-                            return const SizedBox.shrink();
-                          }
-
-                          final isParent =
-                              authProvider.userType.toLowerCase() == 'parent';
-
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 15),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text("Employee",
-                                    style: boldBlack.copyWith(fontSize: 18)),
-                                Switch(
-                                  activeColor: AppColors.blue,
-                                  value: isParent,
-                                  onChanged: (value) async {
-                                    final targetRole =
-                                    value ? 'parent' : 'employee';
-                                    final success = await authProvider
-                                        .switchRole(context, targetRole);
-                                    if (!success && context.mounted) {
-                                      scaffoldMessage(
-                                          message: "Unable to switch role");
-                                    }
-                                  },
-                                ),
-                                Text("Parent",
-                                    style: boldBlack.copyWith(fontSize: 18)),
-                              ],
-                            ),
-                          );
-                        },
+                      title: Text(
+                        "Log Out",
+                        style: boldBlack.copyWith(fontSize: 18),
                       ),
-                    ],
+                    ),
                   ),
+                  // Employee <-> Parent switch (API call AuthProvider me hoti hai)
+                  const RoleSwitch(),
                 ],
               ),
             ),

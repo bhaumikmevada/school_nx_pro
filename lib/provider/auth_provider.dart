@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'dart:developer';
 import 'package:flutter/material.dart';
 import 'package:school_nx_pro/components/scaffold_message.dart';
+import 'package:school_nx_pro/repository/account_repo.dart';
 import 'package:school_nx_pro/repository/auth_repo.dart';
 import 'package:school_nx_pro/screens/admin/admin_screens/admin_dashboard.dart';
+import 'package:school_nx_pro/screens/common_screens/profile_service.dart';
 import 'package:school_nx_pro/utils/my_sharepreferences.dart';
 import '../screens/auth/select_institute_screen.dart';
 import 'package:school_nx_pro/screens/auth/select_student_screen.dart';
 
 class AuthProvider extends ChangeNotifier {
   AuthRepository authRepo = AuthRepository();
+  AccountRepository accountRepo = AccountRepository();
   bool loggedIn = false;
   String userType = '';
   String userId = '';
@@ -21,28 +24,159 @@ class AuthProvider extends ChangeNotifier {
 
   bool get hasParentRole => _hasParentRole;
   bool get hasEmployeeRole => _hasEmployeeRole;
+  bool get isSwitching => _isSwitching;
   List<String> get availableRoles => List.unmodifiable(_availableRoles);
 
   bool _hasParentRole = false;
   bool _hasEmployeeRole = false;
+  bool _isSwitching = false;
   String? _parentUserId;
   String? _employeeUserId;
   List<String> _availableRoles = [];
   Map<String, dynamic> defaultSelection = {};
 
-
   bool userCheck(String user) => user == userId;
   bool isParent() => userType.toLowerCase() == 'parent';
   bool isEmployee() => userType.toLowerCase() == 'employee';
 
+  /// App restart ke baad bhi roles, ids aur lists restore hote hain
   Future<void> getToken() async {
-    String? token = await MySharedPreferences.instance.getStringValue("token");
-    log("getToken : $token");
-    String? savedUserType =
-    await MySharedPreferences.instance.getStringValue("userType");
+    final prefs = MySharedPreferences.instance;
+    final token = await prefs.getStringValue('token');
     loggedIn = token != null;
-    if (savedUserType != null) userType = savedUserType;
+    userType = await prefs.getStringValue('userType') ?? userType;
+    userId = await prefs.getStringValue('userId') ?? userId;
+
+    _availableRoles = List<String>.from(await _readList('availableRoles'));
+    _hasParentRole = _availableRoles.contains('parent');
+    _hasEmployeeRole = _availableRoles.contains('employee');
+
+    final parentId = await prefs.getStringValue('parentUserId');
+    final employeeId = await prefs.getStringValue('employeeUserId');
+    _parentUserId = (parentId ?? '').isEmpty ? null : parentId;
+    _employeeUserId = (employeeId ?? '').isEmpty ? null : employeeId;
+
+    children = await _readList('childrenList');
+    institutes = await _readList('institutesFullList');
+    instituteNames = List<String>.from(await _readList('institutesList'));
+    allottedTeacherId = await prefs.getStringValue('allottedTeacherId') ?? '';
+    userData = await getUserData();
     notifyListeners();
+  }
+
+  Future<List<dynamic>> _readList(String key) async {
+    final saved = await MySharedPreferences.instance.getStringValue(key);
+    if (saved == null || saved.isEmpty) return [];
+    try {
+      return List<dynamic>.from(jsonDecode(saved));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Ek role ka data parse karta hai (login aur switch dono use karte hain)
+  Future<void> _applyRoleData(Map<String, dynamic> raw) async {
+    final prefs = MySharedPreferences.instance;
+    final role = (raw['userType'] ?? '').toString().toLowerCase();
+
+    switch (role) {
+    // ==================== PARENT ====================
+      case 'parent':
+        _hasParentRole = true;
+        if (!_availableRoles.contains('parent')) _availableRoles.add('parent');
+
+        // Parent ke liye userId = parentId
+        _parentUserId = raw['parentId']?.toString() ?? _parentUserId;
+
+        userData['parentName'] = raw['parentName'] ?? userData['parentName'] ?? '';
+        userData['parentMobile'] =
+            raw['parentMobile'] ?? userData['parentMobile'] ?? '';
+
+        // Children extraction (works for single + dual)
+        final dynamic parentDashboards =
+            raw['childDetails']?['parentDashboard'] ??
+                raw['additionalData']?['parentDashboard'] ??
+                raw['attributeValues']?['parentDashboard'];
+
+        if (parentDashboards is List && parentDashboards.isNotEmpty) {
+          final firstDash = parentDashboards.first;
+          if (firstDash is Map && firstDash['children'] is List) {
+            children = List<dynamic>.from(firstDash['children']);
+          }
+        }
+
+        await prefs.setStringValue(
+            'parentName', (userData['parentName'] ?? '').toString());
+        break;
+
+    // ==================== EMPLOYEE ====================
+      case 'employee':
+        _hasEmployeeRole = true;
+        if (!_availableRoles.contains('employee')) {
+          _availableRoles.add('employee');
+        }
+
+        // Employee ke liye userId = employeeManualId (employeeTypeId nahi)
+        _employeeUserId =
+            raw['employeeManualId']?.toString() ?? _employeeUserId;
+
+        userData['employeeName'] = raw['employeeName'] ?? '';
+        userData['employeeMobile'] = raw['employeeMobile'] ?? '';
+        userData['employeeID'] = raw['employeeTypeId'] ?? raw['employeeID'];
+        userData['institute'] = raw['institute'] ?? '';
+
+        await prefs.setStringValue(
+            'employeeMobile', (raw['employeeMobile'] ?? '').toString());
+        await prefs.setStringValue(
+            'employeeName', (raw['employeeName'] ?? '').toString());
+        await prefs.setStringValue('employeeID',
+            (raw['employeeTypeId'] ?? raw['employeeID'])?.toString() ?? '');
+
+        // Institutes extraction
+        final dynamic dashboards =
+            raw['attributeValues']?['employeeDashboard'] ??
+                raw['additionalData']?['employeeDashboard'];
+
+        if (dashboards is List && dashboards.isNotEmpty) {
+          final first = dashboards.first;
+
+          if (first is Map && first['institutes'] is List) {
+            // Old nested
+            institutes = List<dynamic>.from(first['institutes']);
+            allottedTeacherId = first['allottedTeacherId']?.toString() ?? '';
+          } else {
+            // New flat
+            institutes = List<dynamic>.from(dashboards);
+            allottedTeacherId = raw['oldNotesTeacherId']?.toString() ?? '';
+          }
+
+          instituteNames = institutes
+              .map((e) => (e['instituteName'] ?? '').toString())
+              .where((n) => n.isNotEmpty)
+              .toList();
+        }
+        break;
+
+      case 'admin':
+        if (!_availableRoles.contains('admin')) _availableRoles.add('admin');
+        await prefs.setStringValue(
+            'adminName', (raw['employeeName'] ?? '').toString());
+        break;
+    }
+  }
+
+  Future<void> _persistState() async {
+    final prefs = MySharedPreferences.instance;
+    await prefs.setStringValue('userType', userType);
+    await prefs.setStringValue('userId', userId);
+    await prefs.setStringValue('parentUserId', _parentUserId ?? '');
+    await prefs.setStringValue('employeeUserId', _employeeUserId ?? '');
+    await prefs.setStringValue('availableRoles', jsonEncode(_availableRoles));
+    await prefs.setStringValue('userData', jsonEncode(userData));
+    await prefs.setStringValue('childrenList', jsonEncode(children));
+    await prefs.setStringValue('institutesList', jsonEncode(instituteNames));
+    await prefs.setStringValue('institutesFullList', jsonEncode(institutes));
+    await prefs.setStringValue('allottedTeacherId', allottedTeacherId);
   }
 
   Future<void> _saveUserData(Map<String, dynamic> response) async {
@@ -54,8 +188,8 @@ class AuthProvider extends ChangeNotifier {
       return;
     }
 
-    debugPrint("saveUserData token : $token");
     await MySharedPreferences.instance.setStringValue('token', token);
+    ProfileService.instance.clear();
 
     // Reset everything
     _hasParentRole = false;
@@ -70,123 +204,7 @@ class AuthProvider extends ChangeNotifier {
     allottedTeacherId = '';
 
     for (final raw in data) {
-      if (raw is! Map<String, dynamic>) continue;
-      final role = (raw['userType'] ?? '').toString().toLowerCase();
-
-      switch (role) {
-      // ==================== PARENT ====================
-        case 'parent':
-          _hasParentRole = true;
-          if (!_availableRoles.contains('parent')) _availableRoles.add('parent');
-
-          _parentUserId = raw['parentId']?.toString() ??
-              raw['parentUserId']?.toString() ??
-              raw['userId']?.toString();
-
-          userData['parentName'] = raw['parentName'] ?? '';
-          userData['parentMobile'] = raw['parentMobile'] ?? '';
-
-          // Children extraction (works for single + dual)
-          dynamic parentDashboards = raw['childDetails']?['parentDashboard'] ??
-              raw['additionalData']?['parentDashboard'];
-
-          if (parentDashboards is List && parentDashboards.isNotEmpty) {
-            final firstDash = parentDashboards.first;
-            if (firstDash is Map<String, dynamic>) {
-              final childrenData = firstDash['children'];
-              if (childrenData is List) {
-                children = List<dynamic>.from(childrenData);
-                await MySharedPreferences.instance
-                    .setStringValue('childrenList', jsonEncode(children));
-              }
-            }
-          }
-
-          await MySharedPreferences.instance
-              .setStringValue('parentName', raw['parentName'] ?? '');
-          break;
-
-      // ==================== EMPLOYEE ====================
-        case 'employee':
-          _hasEmployeeRole = true;
-          if (!_availableRoles.contains('employee')) _availableRoles.add('employee');
-
-          _employeeUserId = raw['employeeTypeId']?.toString() ??
-              raw['employeeUserId']?.toString() ??
-              raw['userId']?.toString();
-
-          userData['employeeName'] = raw['employeeName'] ?? '';
-          userData['employeeMobile'] = raw['employeeMobile'] ?? '';
-          userData['employeeID'] = raw['employeeTypeId'] ?? raw['employeeID'];
-          userData['institute'] = raw['institute'] ?? '';
-
-          await MySharedPreferences.instance
-              .setStringValue('employeeMobile', raw['employeeMobile'] ?? '');
-          await MySharedPreferences.instance
-              .setStringValue('employeeName', raw['employeeName'] ?? '');
-          await MySharedPreferences.instance.setStringValue(
-              'employeeID',
-              (raw['employeeTypeId'] ?? raw['employeeID'])?.toString() ?? '');
-          await MySharedPreferences.instance
-              .setStringValue('employeeUserId', _employeeUserId ?? '');
-
-          // Institutes extraction (flat shape - your current API)
-          dynamic employeeDashboards =
-              raw['attributeValues']?['employeeDashboard'] ??
-                  raw['additionalData']?['employeeDashboard'];
-
-          if (employeeDashboards is List && employeeDashboards.isNotEmpty) {
-            final firstItem = employeeDashboards.first;
-
-            if (firstItem is Map<String, dynamic> &&
-                firstItem['institutes'] is List) {
-              // Old nested
-              institutes = List<dynamic>.from(firstItem['institutes']);
-              allottedTeacherId =
-                  firstItem['allottedTeacherId']?.toString() ?? '';
-            } else {
-              // New flat (your responses)
-              institutes = List<dynamic>.from(employeeDashboards);
-              allottedTeacherId = raw['oldNotesTeacherId']?.toString() ?? '';
-            }
-
-            instituteNames = institutes
-                .map((e) => (e['instituteName'] ?? '').toString())
-                .where((n) => n.isNotEmpty)
-                .toList();
-
-            await MySharedPreferences.instance
-                .setStringValue('institutesList', jsonEncode(instituteNames));
-            await MySharedPreferences.instance
-                .setStringValue('institutesFullList', jsonEncode(institutes));
-
-            if (allottedTeacherId.isNotEmpty) {
-              await MySharedPreferences.instance
-                  .setStringValue('allottedTeacherId', allottedTeacherId);
-            }
-
-            debugPrint("Employee institutes loaded: $instituteNames");
-          }
-          break;
-
-        case 'admin':
-          if (!_availableRoles.contains('admin')) _availableRoles.add('admin');
-          await MySharedPreferences.instance
-              .setStringValue('adminName', raw['employeeName'] ?? '');
-          break;
-      }
-    }
-
-    // After the for-loop in _saveUserData, add:
-    if (children.isNotEmpty) {
-      await MySharedPreferences.instance
-          .setStringValue('childrenList', jsonEncode(children));
-    }
-    if (instituteNames.isNotEmpty) {
-      await MySharedPreferences.instance
-          .setStringValue('institutesList', jsonEncode(instituteNames));
-      await MySharedPreferences.instance
-          .setStringValue('institutesFullList', jsonEncode(institutes));
+      if (raw is Map<String, dynamic>) await _applyRoleData(raw);
     }
 
     // Default role: Parent first
@@ -198,14 +216,7 @@ class AuthProvider extends ChangeNotifier {
       userId = _employeeUserId ?? '';
     }
 
-    debugPrint("userType : $userType");
-
-    await MySharedPreferences.instance.setStringValue('userType', userType);
-    await MySharedPreferences.instance.setStringValue('userId', userId);
-    await MySharedPreferences.instance
-        .setStringValue('availableRoles', jsonEncode(_availableRoles));
-    await MySharedPreferences.instance
-        .setStringValue('userData', jsonEncode(userData));
+    await _persistState();
   }
 
   Future<void> handleLogin(
@@ -219,9 +230,7 @@ class AuthProvider extends ChangeNotifier {
         "lastName": ""
       };
 
-      print("📤 Login Request: $data");
       final response = await authRepo.loginApi(data);
-      print("Response: $response");
 
       if (response == null) {
         scaffoldMessage(message: 'Something went wrong!!');
@@ -277,9 +286,9 @@ class AuthProvider extends ChangeNotifier {
           defaultSelection = Map<String, dynamic>.from(rawDefault);
           await MySharedPreferences.instance
               .setStringValue('defaultSelection', jsonEncode(defaultSelection));
-          debugPrint("defaultSelection saved : $defaultSelection");
         } else {
-          await MySharedPreferences.instance.setStringValue('defaultSelection', '');
+          await MySharedPreferences.instance
+              .setStringValue('defaultSelection', '');
         }
 
         if (!context.mounted) return;
@@ -302,50 +311,31 @@ class AuthProvider extends ChangeNotifier {
 
   void _navigateAfterLogin(
       BuildContext context, Map<String, dynamic> loginData) {
+    Widget? screen;
 
-    // Priority for all 3 cases
     if (_hasParentRole && children.isNotEmpty) {
-      debugPrint("after Login _hasParentRole : $_hasParentRole && children : ${children.length}");
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SelectStudentScreen(
-            children: children,
-            loginData: loginData,
-          ),
-        ),
-      );
+      screen = SelectStudentScreen(children: children, loginData: loginData);
     } else if (_hasEmployeeRole && instituteNames.isNotEmpty) {
-      debugPrint("after Login _hasEmployeeRole : $_hasEmployeeRole && instituteNames : $instituteNames");
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SelectInstituteScreen(
-            institutes: instituteNames,
-            children: children,
-            loginData: loginData,
-          ),
-        ),
+      screen = SelectInstituteScreen(
+        institutes: instituteNames,
+        children: children,
+        loginData: loginData,
       );
     } else if (_hasParentRole) {
-      debugPrint("after Login _hasParentRole : $_hasParentRole");
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SelectStudentScreen(
-            children: children,
-            loginData: loginData,
-          ),
-        ),
-      );
+      screen = SelectStudentScreen(children: children, loginData: loginData);
     } else if (_availableRoles.contains('admin')) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const AdminDashboard()),
-      );
-    } else {
-      scaffoldMessage(message: "Unknown user type");
+      screen = const AdminDashboard();
     }
+
+    if (screen == null) {
+      scaffoldMessage(message: "Unknown user type");
+      return;
+    }
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => screen!),
+    );
   }
 
   Future<Map<String, dynamic>> getUserData() async {
@@ -358,108 +348,78 @@ class AuthProvider extends ChangeNotifier {
     return Map<String, dynamic>.from(userData);
   }
 
-  /// Switch Role + Navigate to correct screen
+  /// Switch API call -> naya token save -> data update -> navigation
   Future<bool> switchRole(BuildContext context, String targetRole) async {
     final role = targetRole.toLowerCase();
+    if (_isSwitching) return false;
     if (role == 'parent' && !_hasParentRole) return false;
     if (role == 'employee' && !_hasEmployeeRole) return false;
 
-    final newUserId = role == 'parent' ? _parentUserId : _employeeUserId;
-    if (newUserId == null) return false;
+    // await se pehle le lo, drawer band ho jaye to bhi navigation chalega
+    final navigator = Navigator.of(context);
 
-    userType = role;
-    userId = newUserId;
-
-    await MySharedPreferences.instance.setStringValue('userType', userType);
-    await MySharedPreferences.instance.setStringValue('userId', userId);
-
-    // ---------- Always restore the correct lists ----------
-    if (role == 'parent') {
-      // Restore children
-      final saved = await MySharedPreferences.instance.getStringValue('childrenList');
-      if (saved != null && saved.isNotEmpty) {
-        try {
-          children = List<dynamic>.from(jsonDecode(saved));
-        } catch (_) {
-          children = [];
-        }
-      } else {
-        children = [];
-      }
-
-      // Clear institute-related runtime state so SelectStudentScreen never falls back
-      institutes = [];
-      instituteNames = [];
-    } else {
-      // role == 'employee'
-      final savedNames =
-      await MySharedPreferences.instance.getStringValue('institutesList');
-      final savedFull =
-      await MySharedPreferences.instance.getStringValue('institutesFullList');
-
-      if (savedNames != null && savedNames.isNotEmpty) {
-        try {
-          instituteNames = List<String>.from(jsonDecode(savedNames));
-        } catch (_) {
-          instituteNames = [];
-        }
-      } else {
-        instituteNames = [];
-      }
-
-      if (savedFull != null && savedFull.isNotEmpty) {
-        try {
-          institutes = List<dynamic>.from(jsonDecode(savedFull));
-        } catch (_) {
-          institutes = [];
-        }
-      } else {
-        institutes = [];
-      }
-
-      // Keep children in memory (they are needed for dual-role users),
-      // but SelectInstituteScreen only uses instituteNames.
-    }
-
+    _isSwitching = true;
     notifyListeners();
 
-    if (!context.mounted) return true;
+    try {
+      final response = await accountRepo
+          .switchAccount(role == 'parent' ? 'Parent' : 'Employee');
 
-    final loginStr =
-    await MySharedPreferences.instance.getStringValue('loginRequestData');
-    debugPrint("loginStr : $loginStr");
-    Map<String, dynamic> loginData = {};
-    if (loginStr != null) {
-      try {
-        loginData = Map<String, dynamic>.from(jsonDecode(loginStr));
-      } catch (_) {}
-    }
+      final token = response['token']?.toString() ?? '';
+      final data = response['data'];
+      // Switch me "data" object aata hai, login me list
+      final raw = data is List ? (data.isEmpty ? null : data.first) : data;
 
-    if (role == 'parent') {
-      Navigator.pushAndRemoveUntil(
-        context,
+      if (response['success'] != true || token.isEmpty || raw is! Map) {
+        scaffoldMessage(
+            message: response['message']?.toString() ?? 'Unable to switch role');
+        return false;
+      }
+
+      // Purana token override
+      await MySharedPreferences.instance.setStringValue('token', token);
+      ProfileService.instance.clear();
+
+      await _applyRoleData({
+        ...Map<String, dynamic>.from(raw),
+        'userType': role,
+      });
+
+      userType = role;
+      userId = (role == 'parent' ? _parentUserId : _employeeUserId) ?? '';
+      await _persistState();
+
+      final loginStr = await MySharedPreferences.instance
+          .getStringValue('loginRequestData');
+      Map<String, dynamic> loginData = {};
+      if (loginStr != null) {
+        try {
+          loginData = Map<String, dynamic>.from(jsonDecode(loginStr));
+        } catch (_) {}
+      }
+
+      if (!navigator.mounted) return true;
+
+      navigator.pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => SelectStudentScreen(
-            children: children,          // always the parent children list
-            loginData: loginData,
-          ),
-        ),
-            (route) => false,
-      );
-    } else {
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SelectInstituteScreen(
-            institutes: instituteNames,  // always the employee institutes
+          builder: (_) => role == 'parent'
+              ? SelectStudentScreen(children: children, loginData: loginData)
+              : SelectInstituteScreen(
+            institutes: instituteNames,
             children: children,
             loginData: loginData,
           ),
         ),
             (route) => false,
       );
+      return true;
+    } catch (e, st) {
+      log("Switch Exception: $e\n$st");
+      scaffoldMessage(message: 'Unable to switch role');
+      return false;
+    } finally {
+      _isSwitching = false;
+      notifyListeners();
     }
-
-    return true;
   }
 }

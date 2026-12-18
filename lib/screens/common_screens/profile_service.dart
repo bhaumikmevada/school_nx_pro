@@ -6,8 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:school_nx_pro/utils/api_urls.dart';
 import 'package:school_nx_pro/utils/my_sharepreferences.dart';
 
-import 'package:school_nx_pro/utils/ConstantUtils.dart';
-
 class UserProfile {
   final String userId;
   final String username;
@@ -33,31 +31,36 @@ class UserProfile {
   }
 
   factory UserProfile.fromJson(Map<String, dynamic> j) => UserProfile(
-        userId: _clean(j['userId']),
-        username: _clean(j['username']),
-        firstName: _clean(j['firstname']),
-        lastName: _clean(j['lastname']),
-        mobile: _clean(j['mobileno']),
-        userType: _clean(j['userType']),
-        image: _clean(j['image']),
-      );
+    userId: _clean(j['userId']),
+    username: _clean(j['username']),
+    firstName: _clean(j['firstname']),
+    lastName: _clean(j['lastname']),
+    mobile: _clean(j['mobileno']),
+    userType: _clean(j['userType']),
+    image: _clean(j['image']),
+  );
 
   String get displayName {
     if (username.isNotEmpty) return username;
     return '$firstName $lastName'.trim();
   }
 }
+
 class ProfileService extends ChangeNotifier {
   ProfileService._();
   static final ProfileService instance = ProfileService._();
 
   UserProfile? profile;
+
+  String profileRole = '';
+
   bool isLoading = false;
   int _requestId = 0;
 
   void clear() {
     _requestId++;
     profile = null;
+    profileRole = '';
     isLoading = false;
     notifyListeners();
   }
@@ -68,33 +71,60 @@ class ProfileService extends ChangeNotifier {
     notifyListeners();
 
     UserProfile? result;
+    String role = '';
+
     try {
       final prefs = MySharedPreferences.instance;
       final userId = await prefs.getStringValue('userId') ?? '';
       final token = await prefs.getStringValue('token') ?? '';
-      final studentId = await prefs.getStringValue('studentId') ?? '';
+      role = (await prefs.getStringValue('userType') ?? '').toLowerCase();
+      final isParent = role == 'parent';
+
+      debugPrint("getProfile token : $token");
+      final studentId =
+      isParent ? (await prefs.getStringValue('studentId') ?? '') : '';
 
       if (userId.isEmpty) throw Exception('userId missing');
+      if (role.isEmpty) throw Exception('userType missing');
 
-      final req = http.Request('GET', Uri.parse("${ApiUrls.baseUrl}${ApiUrls.getProfile}"))
+      final baseUri = Uri.parse('${ApiUrls.baseUrl}${ApiUrls.getProfile}');
+      final uri = baseUri.replace(queryParameters: {
+        ...baseUri.queryParameters,
+        'userId': userId,
+        'userType': role,
+        if (studentId.isNotEmpty) 'studentId': studentId,
+      });
+
+      final req = http.Request('GET', uri)
         ..headers.addAll({
           'Content-Type': 'application/json',
           'Accept': 'application/json',
           'Authorization': 'Bearer $token',
           if (studentId.isNotEmpty) 'X-Student-Id': studentId,
         })
-        ..body = jsonEncode({'userId': userId});
+        ..body = jsonEncode({
+          'userId': userId,
+          'userType': role,
+          if (studentId.isNotEmpty) 'studentId': studentId,
+        });
 
       final streamed = await req.send().timeout(const Duration(seconds: 20));
       final res = await http.Response.fromStream(streamed);
       debugPrint('getProfile res : ${res.statusCode} ${res.body}');
-      debugPrint('getProfile params : userId - $userId');
+      debugPrint('getProfile params : userId - $userId, userType - $role');
 
       if (res.statusCode == 200) {
         final body = jsonDecode(res.body);
         if (body is Map && body['status'] == true && body['data'] is Map) {
-          result =
-              UserProfile.fromJson(Map<String, dynamic>.from(body['data']));
+          final parsed =
+          UserProfile.fromJson(Map<String, dynamic>.from(body['data']));
+
+          if (parsed.userType.toLowerCase() == role) {
+            result = parsed;
+          } else {
+            log('Role mismatch: expected $role, got ${parsed.userType}',
+                name: 'ProfileService');
+          }
         }
       }
     } catch (e, st) {
@@ -102,9 +132,15 @@ class ProfileService extends ChangeNotifier {
       log(st.toString(), name: 'ProfileService stack');
     }
 
-    if (myRequest != _requestId) return profile;
+    if (myRequest != _requestId) return null;
 
-    if (result != null) profile = result;
+    if (result != null) {
+      profile = result;
+      profileRole = role;
+    } else {
+      profile = null;
+      profileRole = '';
+    }
     isLoading = false;
     notifyListeners();
     return result;

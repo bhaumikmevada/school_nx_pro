@@ -1,11 +1,6 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
-import 'package:school_nx_pro/provider/auth_provider.dart';
 import 'package:school_nx_pro/screens/auth/login_screen.dart';
-import 'package:school_nx_pro/screens/auth/select_institute_screen.dart';
-import 'package:school_nx_pro/screens/auth/select_student_screen.dart';
 import 'package:school_nx_pro/screens/parent/screens/parent_attendance_screen.dart';
 import 'package:school_nx_pro/screens/parent/screens/parent_gallery_screen.dart';
 import 'package:school_nx_pro/screens/common_screens/holidays_screen.dart';
@@ -17,8 +12,8 @@ import 'package:school_nx_pro/theme/app_assets.dart';
 import 'package:school_nx_pro/theme/app_colors.dart';
 import 'package:school_nx_pro/theme/font_theme.dart';
 import 'package:school_nx_pro/utils/enum.dart';
-import 'package:school_nx_pro/utils/my_sharepreferences.dart';
 import 'package:school_nx_pro/utils/safe_logout.dart';
+import '../../../repository/role_switch.dart';
 import '../screens/parent_homework_screen.dart';
 
 class ParentDrawer extends StatefulWidget {
@@ -41,17 +36,17 @@ class _ParentDrawerState extends State<ParentDrawer> {
   Map<String, dynamic>? _getMatchingChild() {
     // Only recalculate if studentId or children list changed
     final childrenLength = widget.children.length;
-    if (_cachedStudentId != widget.studentId || 
+    if (_cachedStudentId != widget.studentId ||
         _cachedMatchingChild == null ||
         _cachedChildrenLength != childrenLength) {
       try {
         _cachedMatchingChild = widget.children.firstWhere(
-          (child) => child["studentId"]?.toString() == widget.studentId.toString(),
+              (child) => child["studentId"]?.toString() == widget.studentId.toString(),
           orElse: () => <String, dynamic>{},
         );
         _cachedStudentId = widget.studentId;
         _cachedChildrenLength = childrenLength;
-        
+
         // If empty map, set to null
         if (_cachedMatchingChild != null && _cachedMatchingChild!.isEmpty) {
           _cachedMatchingChild = null;
@@ -69,18 +64,17 @@ class _ParentDrawerState extends State<ParentDrawer> {
     final matchingChild = _getMatchingChild();
     final studentName = matchingChild?["studentName"]?.toString() ?? "N/A";
     final financialYear = matchingChild?["yearOfAdmission"]?.toString() ?? "N/A";
-    
+
     // Format date once
     final formattedDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
 
     return Drawer(
-      shape: RoundedRectangleBorder(
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.zero,
       ),
       child: ListView(
         padding: EdgeInsets.zero,
         children: <Widget>[
-
           SizedBox(
             height: MediaQuery.of(context).size.height / 4.5,
             child: DrawerHeader(
@@ -95,14 +89,9 @@ class _ParentDrawerState extends State<ParentDrawer> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(studentName,
-                          style: boldWhite,
-                        ),
+                        Text(studentName, style: boldWhite),
                         const SizedBox(width: 7),
-                        Text(
-                          "[$financialYear]",
-                          style: normalWhite,
-                        ),
+                        Text("[$financialYear]", style: normalWhite),
                       ],
                     ),
                     const SizedBox(height: 15),
@@ -113,13 +102,10 @@ class _ParentDrawerState extends State<ParentDrawer> {
                         Text(
                           "Today's Date : ",
                           style:
-                              normalWhite.copyWith(fontWeight: FontWeight.bold),
+                          normalWhite.copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(width: 7),
-                        Text(
-                          formattedDate,
-                          style: normalWhite,
-                        ),
+                        Text(formattedDate, style: normalWhite),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -130,12 +116,10 @@ class _ParentDrawerState extends State<ParentDrawer> {
                         Text(
                           "Fin. Year : ",
                           style:
-                              normalWhite.copyWith(fontWeight: FontWeight.bold),
+                          normalWhite.copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(width: 7),
-                        Text(financialYear,
-                          style: normalWhite,
-                        ),
+                        Text(financialYear, style: normalWhite),
                       ],
                     ),
                   ],
@@ -143,7 +127,6 @@ class _ParentDrawerState extends State<ParentDrawer> {
               ),
             ),
           ),
-
           _buildListTile(
             context,
             icon: AppIcons.oldReceipt,
@@ -153,16 +136,15 @@ class _ParentDrawerState extends State<ParentDrawer> {
               studentName: studentName,
               studentPhone: matchingChild?["phone"]?.toString() ?? "N/A",
               studentEmail: matchingChild?["email"]?.toString() ?? "N/A",
-              financialYear: matchingChild?["yearOfAdmission"].toString() ?? "N/A",
+              financialYear: financialYear,
             ),
           ),
           _buildListTile(
             context,
             icon: AppIcons.attendance,
             title: "Attendance",
-            page: AttendanceScreen(userType: UserType.parent, studentId: widget.studentId)
-            // page: AttendanceScreen(),
-            // page: const ParentAttendanceScreen(),
+            page: AttendanceScreen(
+                userType: UserType.parent, studentId: widget.studentId),
           ),
           _buildListTile(
             context,
@@ -174,7 +156,10 @@ class _ParentDrawerState extends State<ParentDrawer> {
             context,
             icon: AppIcons.holidays,
             title: "Holidays",
-            page: HolidaysScreen(userType: UserType.parent,studentId: widget.studentId,),
+            page: HolidaysScreen(
+              userType: UserType.parent,
+              studentId: widget.studentId,
+            ),
           ),
           _buildListTile(
             context,
@@ -186,8 +171,8 @@ class _ParentDrawerState extends State<ParentDrawer> {
             context,
             icon: AppIcons.homeWork,
             title: "Home Work",
-            page: ParentHomeworkScreen(userType: UserType.parent, studentId: widget.studentId),
-            // page: const HomeworkScreen(userType: UserType.parent),
+            page: ParentHomeworkScreen(
+                userType: UserType.parent, studentId: widget.studentId),
           ),
           _buildListTile(
             context,
@@ -205,12 +190,13 @@ class _ParentDrawerState extends State<ParentDrawer> {
           GestureDetector(
             onTap: () {
               SafeLogout.logout().then((value) {
+                if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(
                     builder: (context) => const LoginScreen(),
                   ),
-                  (route) => false,
+                      (route) => false,
                 );
               });
             },
@@ -226,100 +212,7 @@ class _ParentDrawerState extends State<ParentDrawer> {
               ),
             ),
           ),
-          Consumer<AuthProvider>(
-            builder: (context, authProvider, child) {
-              // Only show switch if user has both roles
-              if (!authProvider.hasParentRole || !authProvider.hasEmployeeRole) {
-                return const SizedBox.shrink();
-              }
-
-              final isParent = authProvider.userType.toLowerCase() == 'parent';
-
-              debugPrint("isParent : $isParent");
-
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      "Employee",
-                      style: boldBlack.copyWith(fontSize: 18),
-                    ),
-                    Switch(
-                      activeColor: AppColors.blue,
-                      value: isParent,
-                      onChanged: (value) async {
-                        final targetRole = value ? 'parent' : 'employee';
-                        debugPrint("targetRole : $targetRole");
-
-                        final success = await authProvider.switchRole(context, targetRole);
-                        debugPrint("parent drawer success : $success");
-                        if (!success || !context.mounted) return;
-
-                        final loginDataString =
-                        await MySharedPreferences.instance.getStringValue('loginRequestData');
-                        Map<String, dynamic> loginData = {};
-                        if (loginDataString != null) {
-                          try {
-                            loginData = json.decode(loginDataString) as Map<String, dynamic>;
-                          } catch (_) {}
-                        }
-
-                        List<dynamic> children = authProvider.children.isNotEmpty
-                            ? List<dynamic>.from(authProvider.children)
-                            : [];
-                        if (children.isEmpty) {
-                          final childrenString =
-                          await MySharedPreferences.instance.getStringValue('childrenList');
-                          if (childrenString != null) {
-                            try {
-                              children = List<dynamic>.from(json.decode(childrenString));
-                            } catch (_) {
-                              children = [];
-                            }
-                          }
-                        }
-
-                        if (!context.mounted) return;
-
-                        if (targetRole == 'employee') {
-                          // parent -> employee  =>  SELECT STUDENT
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => SelectStudentScreen(
-                                children: children,
-                                loginData: loginData,
-                              ),
-                            ),
-                                (route) => false,
-                          );
-                        } else {
-                          // employee -> parent  =>  SELECT INSTITUTE
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => SelectInstituteScreen(
-                                institutes: authProvider.instituteNames,
-                                children: children,
-                                loginData: loginData,
-                              ),
-                            ),
-                                (route) => false,
-                          );
-                        }
-                      },
-                    ),
-                    Text(
-                      "Parent",
-                      style: boldBlack.copyWith(fontSize: 18),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+          const RoleSwitch(),
           const SizedBox(height: 30),
         ],
       ),
@@ -327,11 +220,11 @@ class _ParentDrawerState extends State<ParentDrawer> {
   }
 
   Widget _buildListTile(
-    BuildContext context, {
-    required String icon,
-    required String title,
-    required Widget page,
-  }) {
+      BuildContext context, {
+        required String icon,
+        required String title,
+        required Widget page,
+      }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 15),
       child: Card(
@@ -345,16 +238,9 @@ class _ParentDrawerState extends State<ParentDrawer> {
           leading: SizedBox(
             height: 30,
             width: 30,
-            child: Image.asset(
-              icon,
-              cacheWidth: 30,
-              cacheHeight: 30,
-            ),
+            child: Image.asset(icon, cacheWidth: 30, cacheHeight: 30),
           ),
-          title: Text(
-            title,
-            style: boldBlack.copyWith(fontSize: 18),
-          ),
+          title: Text(title, style: boldBlack.copyWith(fontSize: 18)),
           contentPadding: const EdgeInsets.symmetric(horizontal: 15),
           onTap: () {
             Navigator.pop(context);

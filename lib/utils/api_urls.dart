@@ -27,6 +27,7 @@ class ApiUrls {
   // static final payUGenerateHash = "${payuUrl}payu/payu_php_demo/payu_hash.php";
   static const getProfile = "getProfile";
   static const updateProfile = "updateProfile";
+  static const switchUrl = "account/switch";
 
 
   // Results

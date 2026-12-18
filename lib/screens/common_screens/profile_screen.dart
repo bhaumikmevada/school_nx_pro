@@ -10,6 +10,7 @@ import 'package:school_nx_pro/components/app_textfield.dart';
 import 'package:school_nx_pro/screens/common_screens/profile_avatar.dart';
 import 'package:school_nx_pro/screens/common_screens/profile_service.dart';
 import 'package:school_nx_pro/screens/parent/parent_components/parent_appbar.dart';
+import 'package:school_nx_pro/utils/api_urls.dart';
 import 'package:school_nx_pro/utils/enum.dart';
 import 'package:school_nx_pro/utils/my_sharepreferences.dart';
 
@@ -38,8 +39,6 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   static const String _na = 'N/A';
   static const double _avatarSize = 110;
-  static const String _updateUrl =
-      'http://103.97.47.241:8080/school_api/api/updateProfile';
 
   final nameController = TextEditingController();
   final firstController = TextEditingController();
@@ -54,8 +53,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSaving = false;
   String _role = '';
 
-  /// User ne jo image pick ki hai (null = koi image select nahi hui,
-  /// tab default placeholder dikhega aur API me file nahi jayegi)
+
   File? _pickedImage;
 
   @override
@@ -74,6 +72,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  // ---------------------------------------------------------------------------
+  // HELPERS
+  // ---------------------------------------------------------------------------
+
   Future<Map<String, dynamic>> _readMap(String key) async {
     final raw = await MySharedPreferences.instance.getStringValue(key);
     if (raw == null || raw.isEmpty) return {};
@@ -84,51 +86,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  /// Khali ya "null" ho to N/A
   String _orNA(String? v) {
     final s = v?.trim() ?? '';
     return (s.isEmpty || s.toLowerCase() == 'null') ? _na : s;
   }
 
-  /// "N/A" ko save karte time khali string bana do
   String _fromNA(String v) {
     final s = v.trim();
     return s == _na ? '' : s;
   }
 
-  Future<void> _loadProfile() async {
-    final prefs = MySharedPreferences.instance;
-    final role = (await prefs.getStringValue('userType') ?? '').toLowerCase();
-
-    // Screen open hote hi API call
-    final profile = await ProfileService.instance.fetch();
-    if (!mounted) return;
-
-    if (profile != null) {
-      nameController.text = _orNA(profile.displayName);
-      firstController.text = _orNA(profile.firstName);
-      lastController.text = _orNA(profile.lastName);
-      mobileController.text = _orNA(profile.mobile);
-      typeController.text = _orNA(
-          profile.userType.isNotEmpty ? profile.userType : _capitalize(role));
-    } else {
-      // API fail hui to login se aaya data, warna N/A
-      nameController.text = _orNA(widget.name);
-      firstController.text = _orNA(widget.firstName);
-      lastController.text = _orNA(widget.lastName);
-      mobileController.text = _orNA(widget.mobile);
-      typeController.text =
-          _orNA(role.isNotEmpty ? _capitalize(role) : widget.type);
-    }
-
-    setState(() {
-      _role = role;
-      _isLoading = false;
-    });
-  }
-
   String _capitalize(String s) =>
       s.isEmpty ? '' : '${s[0].toUpperCase()}${s.substring(1)}';
+
+  String _pick(String? api, String? local) {
+    final a = api?.trim() ?? '';
+    return a.isNotEmpty ? a : (local ?? '');
+  }
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -136,11 +110,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  // ---------------------------------------------------------------------------
-  // IMAGE PICK
-  // ---------------------------------------------------------------------------
+  Future<Map<String, String>> _localProfile(String role) async {
+    final prefs = MySharedPreferences.instance;
+    final userData = await _readMap('userData');
 
-  /// Avatar pe tap karne par ye dialog khulega
+    if (role == 'parent') {
+      var name = (userData['parentName'] ?? '').toString().trim();
+      final mobile = (userData['parentMobile'] ?? '').toString();
+
+      if (name.isEmpty) {
+        final raw = await prefs.getStringValue('childrenList');
+        if (raw != null && raw.isNotEmpty) {
+          try {
+            final list = List<dynamic>.from(jsonDecode(raw));
+            if (list.isNotEmpty) {
+              name = (list.first['studentName'] ?? '').toString();
+            }
+          } catch (_) {}
+        }
+      }
+      return {'name': name, 'mobile': mobile};
+    }
+
+    // employee
+    return {
+      'name': (userData['employeeName'] ?? '').toString(),
+      'mobile': (userData['employeeMobile'] ?? '').toString(),
+    };
+  }
+
+  Future<void> _loadProfile() async {
+    final prefs = MySharedPreferences.instance;
+    final role = (await prefs.getStringValue('userType') ?? '').toLowerCase();
+
+    final local = await _localProfile(role);
+
+    final profile = await ProfileService.instance.fetch();
+    if (!mounted) return;
+
+    final api = (profile != null && profile.userType.toLowerCase() == role)
+        ? profile
+        : null;
+
+    nameController.text = _orNA(_pick(api?.displayName, local['name']));
+    mobileController.text = _orNA(_pick(api?.mobile, local['mobile']));
+    firstController.text = _orNA(api?.firstName);
+    lastController.text = _orNA(api?.lastName);
+
+    typeController.text = _orNA(_capitalize(role));
+
+    setState(() {
+      _role = role;
+      _isLoading = false;
+    });
+  }
+
   Future<void> _showImageSourceDialog() async {
     if (_isSaving) return;
 
@@ -195,7 +219,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         maxWidth: 1024,
         maxHeight: 1024,
       );
-      if (file == null || !mounted) return; // user ne cancel kar diya
+      if (file == null || !mounted) return;
 
       setState(() => _pickedImage = File(file.path));
     } catch (e) {
@@ -208,7 +232,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // UPDATE
   // ---------------------------------------------------------------------------
 
-  /// NOTE: apne login ke hisab se userId ki key check kar lena
   Future<String> _getUserId() async {
     final prefs = MySharedPreferences.instance;
     final userData = await _readMap('userData');
@@ -225,14 +248,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return '';
   }
 
-  /// Multipart request. Jo value khali hai wo bheji hi nahi jayegi.
-  /// Success par null, fail hone par error message return hota hai.
   Future<String?> _updateProfile(Map<String, String> fields) async {
     try {
-      final request = http.MultipartRequest('POST', Uri.parse(_updateUrl));
+      final request = http.MultipartRequest('POST', Uri.parse("${ApiUrls.baseUrl}${ApiUrls.updateProfile}"));
 
       request.headers['Accept'] = 'application/json';
-      // NOTE: agar API me token lagta hai to key apne hisab se rakhna
       final token = await MySharedPreferences.instance.getStringValue('token');
       if (token != null && token.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $token';
@@ -242,7 +262,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (value.isNotEmpty) request.fields[key] = value;
       });
 
-      // File select hui hai tabhi jayegi
       final image = _pickedImage;
       if (image != null) {
         request.files.add(
@@ -266,9 +285,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         body = Map<String, dynamic>.from(jsonDecode(response.body));
       } catch (_) {}
 
-      final httpOk =
-          response.statusCode >= 200 && response.statusCode < 300;
-      // Kuch API 200 ke saath bhi status/success false bhejti hain
+      final httpOk = response.statusCode >= 200 && response.statusCode < 300;
       final apiFailed = body['status'] == false || body['success'] == false;
 
       if (httpOk && !apiFailed) return null;
@@ -286,7 +303,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _saveAndPop() async {
-    if (_isSaving) return; // double tap se bachne ke liye
+    if (_isSaving) return;
     FocusScope.of(context).unfocus();
     setState(() => _isSaving = true);
 
@@ -306,7 +323,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'username': updated['name']!,
       'firstname': updated['firstName']!,
       'lastname': updated['lastName']!,
-      'userType': updated['type']!,
+      'userType': _capitalize(_role),
     });
 
     if (!mounted) return;
@@ -317,12 +334,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       return;
     }
 
-    // API success ke baad hi local data update karo
     if (_role.isNotEmpty && updated['name']!.isNotEmpty) {
-      // Sirf naam save karo; login ka 'userData' dobara mat likho
       await MySharedPreferences.instance
           .setStringValue('${_role}Name', updated['name']!);
     }
+
+    ProfileService.instance.clear();
 
     if (!mounted) return;
     _showMessage('Profile updated successfully');
@@ -331,10 +348,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'imagePath': _pickedImage?.path ?? '',
     });
   }
-
-  // ---------------------------------------------------------------------------
-  // UI
-  // ---------------------------------------------------------------------------
 
   Widget _buildAvatar() {
     final theme = Theme.of(context);
@@ -348,7 +361,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              // Circle image
               Container(
                 width: _avatarSize,
                 height: _avatarSize,
@@ -368,11 +380,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     height: _avatarSize,
                     fit: BoxFit.cover,
                   )
-                  // Koi image select nahi hui to default placeholder
                       : const ProfileAvatar(size: _avatarSize),
                 ),
               ),
-              // Chhota camera badge
               Positioned(
                 right: 0,
                 bottom: 4,
@@ -426,11 +436,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   AppTextField(
                       controller: mobileController,
                       labelText: "Mobile Number"),
-                  // Type API / login role se aata hai, edit nahi hoga
                   ExcludeFocus(
                     child: AbsorbPointer(
                       child: AppTextField(
-                          controller: typeController, labelText: "Type"),
+                          controller: typeController,
+                          labelText: "Type"),
                     ),
                   ),
                   _isSaving
