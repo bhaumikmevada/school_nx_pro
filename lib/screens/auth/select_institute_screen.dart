@@ -57,7 +57,6 @@ class _SelectInstituteScreenState extends State<SelectInstituteScreen> {
       final defaultId = defaultSel['instituteId']?.toString();
       if (defaultId == null || defaultId.isEmpty) return;
 
-      // instituteId se instituteName nikalo
       String? matchedName;
       for (final item in _fullInstitutes) {
         if (item is Map && item['instituteId']?.toString() == defaultId) {
@@ -107,8 +106,6 @@ class _SelectInstituteScreenState extends State<SelectInstituteScreen> {
                 child: Image.asset(AppLogos.logo, height: 100),
               ),
               const SizedBox(height: 40),
-
-              // "Select Institute" heading hata diya
 
               if (widget.institutes.isEmpty)
                 const Padding(

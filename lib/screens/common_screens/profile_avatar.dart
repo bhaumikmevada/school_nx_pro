@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:school_nx_pro/screens/common_screens/profile_service.dart';
 import 'package:school_nx_pro/theme/app_assets.dart';
@@ -10,24 +11,30 @@ class ProfileAvatar extends StatelessWidget {
   final double size;
 
   Widget _fallback() => Image.asset(
-        AppImages.example,
-        height: size,
-        width: size,
-        fit: BoxFit.cover,
-      );
+    AppImages.example,
+    height: size,
+    width: size,
+    fit: BoxFit.cover,
+  );
 
-  Widget _buildImage(String img) {
+  Widget _buildImage(String img, int version) {
     if (img.isEmpty) return _fallback();
 
     if (img.startsWith('http')) {
-      return Image.network(
-        img,
+      final sep = img.contains('?') ? '&' : '?';
+      return CachedNetworkImage(
+        key: ValueKey(version),
+        imageUrl: '$img${sep}v=$version',
+        cacheKey: img,
         height: size,
         width: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _fallback(),
-        loadingBuilder: (c, child, progress) =>
-            progress == null ? child : _fallback(),
+        fadeInDuration: Duration.zero,
+        placeholder: (_, __) => _fallback(),
+        errorWidget: (_, url, error) {
+          debugPrint('Profile image error: $error | $url');
+          return _fallback();
+        },
       );
     }
 
@@ -38,6 +45,7 @@ class ProfileAvatar extends StatelessWidget {
         height: size,
         width: size,
         fit: BoxFit.cover,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => _fallback(),
       );
     } catch (_) {
@@ -50,13 +58,15 @@ class ProfileAvatar extends StatelessWidget {
     return ListenableBuilder(
       listenable: ProfileService.instance,
       builder: (context, _) {
-        final img = ProfileService.instance.profile?.image ?? '';
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(100),
+        final service = ProfileService.instance;
+        return ClipOval(
           child: SizedBox(
             height: size,
             width: size,
-            child: _buildImage(img),
+            child: _buildImage(
+              service.profile?.image ?? '',
+              service.imageVersion,
+            ),
           ),
         );
       },

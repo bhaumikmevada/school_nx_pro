@@ -193,22 +193,27 @@ class _ParentDashboardState extends State<ParentDashboard>
   // HELPERS (UI)
   // ---------------------------------------------------------------
 
+  String _pick(String? api, dynamic fallback) {
+    if (api != null && api.trim().isNotEmpty) return api.trim();
+    return fallback?.toString() ?? 'N/A';
+  }
+
   void _openProfile({bool closeDrawer = false}) {
     if (closeDrawer) Navigator.pop(context);
+    final profile = ProfileService.instance.profile;
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => ProfileScreen(
           userType: UserType.parent,
-          name: widget.loginData['userName'] ?? 'N/A',
-          firstName: widget.loginData['firstName'] ?? 'N/A',
-          lastName: widget.loginData['lastName'] ?? 'N/A',
-          mobile: widget.loginData['mobileNo'] ?? "+91",
+          name: _pick(profile?.displayName, widget.loginData['userName']),
+          firstName: _pick(profile?.firstName, widget.loginData['firstName']),
+          lastName: _pick(profile?.lastName, widget.loginData['lastName']),
+          mobile: _pick(profile?.mobile, widget.loginData['mobileNo']),
           type: 'Parent',
         ),
       ),
     ).then((result) {
-      // Profile screen se wapas aane par latest profile fir se lo
       ProfileService.instance.fetch();
       if (result != null && result is Map<String, dynamic>) {
         refreshDashboard();
@@ -250,10 +255,14 @@ class _ParentDashboardState extends State<ParentDashboard>
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CustomText.TextRegular(
-            _studentName(p),
-            fontSize: 14.0,
-            color: color,
+          ListenableBuilder(
+            listenable: ProfileService.instance,
+            builder: (context, _) => CustomText.TextRegular(
+              _pick(ProfileService.instance.profile?.displayName,
+                  _studentName(p)),
+              fontSize: 14.0,
+              color: color,
+            ),
           ),
           const SizedBox(height: 2),
           Row(
@@ -959,8 +968,9 @@ class _ParentDashboardState extends State<ParentDashboard>
               children: [
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: Text(_studentName(student), style: boldBlack),
+                    padding: const EdgeInsets.only(left: 10),
+                    child: Text(_pick(ProfileService.instance.profile?.displayName,
+                        _studentName(student)), style: boldBlack,),
                   ),
                 ),
                 Expanded(

@@ -34,8 +34,8 @@ class SelectStudentScreenState extends State<SelectStudentScreen> {
 
   String? selectedValue;          // studentName ya instituteName
   String? selectedId;             // studentId ya instituteId
-  List<dynamic> displayList = []; // final list jo dropdown me dikhegi
-  bool isShowingInstitutes = false; // true = institutes dikha rahe hain
+  List<dynamic> displayList = [];
+  bool isShowingInstitutes = false;
 
   @override
   void initState() {

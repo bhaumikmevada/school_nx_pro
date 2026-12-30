@@ -28,6 +28,8 @@ class ApiUrls {
   static const getProfile = "getProfile";
   static const updateProfile = "updateProfile";
   static const switchUrl = "account/switch";
+  static const createHoliday = "holiday/create-holiday";
+  static const updateHoliday = "holiday/update-holiday";
 
 
   // Results

@@ -17,6 +17,7 @@ import 'package:school_nx_pro/utils/enum.dart';
 import 'package:school_nx_pro/utils/safe_logout.dart';
 
 import '../../../repository/role_switch.dart';
+import '../../common_screens/profile_service.dart';
 
 class EmployeeDrawer extends StatelessWidget {
   final List<dynamic> children;
@@ -33,84 +34,54 @@ class EmployeeDrawer extends StatelessWidget {
     final formattedDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
 
     return Drawer(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(30),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
       child: ListView(
         padding: EdgeInsets.zero,
         children: <Widget>[
           SizedBox(
-            height: MediaQuery.of(context).size.height / 4.2,
+            height: MediaQuery.of(context).size.height / 3.8,
             child: DrawerHeader(
               decoration: const BoxDecoration(color: AppColors.blue),
               child: Consumer<EmployeeDashboardProvider>(
                 builder: (context, dash, _) {
                   final info = dash.info;
+                  if (dash.isLoading && info == null) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    );
+                  }
 
                   return SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: dash.isLoading && info == null
-                        ? const SizedBox(
-                      height: 100,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                        ),
-                      ),
-                    )
-                        : Column(
+                    child: Column(
                       children: [
-                        // School Name
-                        CustomText.TextSemiBold(
-                          info?.institute ?? '',
-                          color: AppColors.whiteColor,
-                          fontSize: 16.0,
+                        // Profile API ka naam, update hote hi badlega
+                        ListenableBuilder(
+                          listenable: ProfileService.instance,
+                          builder: (context, _) {
+                            final api = ProfileService.instance.profile?.displayName ??
+                                '';
+                            return CustomText.TextSemiBold(
+                              api.isNotEmpty ? api : info?.employeeName ?? '',
+                              color: AppColors.whiteColor,
+                              fontSize: 16.0,
+                            );
+                          },
                         ),
                         const SizedBox(height: 4),
-                        // Academic Year
+                        CustomText.TextMedium(
+                          info?.institute ?? '',
+                          color: AppColors.whiteColor,
+                        ),
                         CustomText.TextMedium(
                           info != null ? '[${info.year}]' : '',
                           color: AppColors.whiteColor,
                         ),
-                        const SizedBox(height: 15),
-                        // Today's Date
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              "Today’s Date : ",
-                              style: normalWhite.copyWith(
-                                  fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: CustomText.TextMedium(
-                                formattedDate,
-                                color: AppColors.whiteColor,
-                              ),
-                            ),
-                          ],
-                        ),
+                        const SizedBox(height: 10),
+                        Text("Today’s Date : $formattedDate",
+                            style: normalWhite),
                         const SizedBox(height: 5),
-                        // Fin. Year
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            CustomText.TextMedium(
-                              "Fin. Year : ",
-                              color: Colors.white,
-                              fontSize: 14.0,
-                            ),
-                            const SizedBox(width: 3),
-                            Expanded(
-                              child: CustomText.TextMedium(
-                                info?.finalYear ?? '',
-                                color: Colors.white,
-                                fontSize: 12.0,
-                              ),
-                            ),
-                          ],
-                        ),
+                        Text("Fin. Year : ${info?.finalYear ?? ''}",
+                            style: normalWhite),
                       ],
                     ),
                   );
@@ -118,115 +89,58 @@ class EmployeeDrawer extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(
-            height: MediaQuery.of(context).size.height / 1.4,
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  _buildListTile(
-                    context,
-                    icon: AppIcons.attendance,
-                    title: "Attendance",
-                    page: const EmployeeAttendanceScreen(),
-                  ),
-                  _buildListTile(
-                    context,
-                    icon: AppIcons.homeWork,
-                    title: "Home Work",
-                    page: HomeworkScreen(userType: UserType.employee),
-                  ),
-                  _buildListTile(
-                    context,
-                    icon: AppIcons.schoolCircular,
-                    title: "Events",
-                    page: const EmployeeEventScreen(userType: UserType.employee),
-                  ),
-                  _buildListTile(
-                    context,
-                    icon: AppIcons.holidays,
-                    title: "Holidays",
-                    page:
-                    const EmployeeHolidayScreen(userType: UserType.employee),
-                  ),
-                  _buildListTile(
-                    context,
-                    icon: AppIcons.gallery,
-                    title: "Gallery",
-                    page: const EmployeeGalleryScreen(),
-                  ),
-                  _buildListTile(
-                    context,
-                    icon: AppIcons.rules,
-                    title: "Rules & Regulations",
-                    page: const RulesRegulationScreen(),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      SafeLogout.logout().then((value) {
-                        if (!context.mounted) return;
-                        Navigator.pushAndRemoveUntil(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const LoginScreen(),
-                          ),
-                              (route) => false,
-                        );
-                      });
-                    },
-                    child: ListTile(
-                      leading: SizedBox(
-                        height: 30,
-                        width: 30,
-                        child: Image.asset(AppIcons.logout),
-                      ),
-                      title: Text(
-                        "Log Out",
-                        style: boldBlack.copyWith(fontSize: 18),
-                      ),
-                    ),
-                  ),
-                  // Employee <-> Parent switch (API call AuthProvider me hoti hai)
-                  const RoleSwitch(),
-                ],
-              ),
-            ),
+          _buildListTile(context, AppIcons.attendance, "Attendance",
+              const EmployeeAttendanceScreen()),
+          _buildListTile(context, AppIcons.homeWork, "Home Work",
+              HomeworkScreen(userType: UserType.employee)),
+          _buildListTile(context, AppIcons.schoolCircular, "Events",
+              const EmployeeEventScreen(userType: UserType.employee)),
+          _buildListTile(context, AppIcons.holidays, "Holidays",
+              const EmployeeHolidayScreen(userType: UserType.employee)),
+          _buildListTile(context, AppIcons.gallery, "Gallery",
+              const EmployeeGalleryScreen()),
+          _buildListTile(context, AppIcons.rules, "Rules & Regulations",
+              const RulesRegulationScreen()),
+          ListTile(
+            leading: Image.asset(AppIcons.logout, height: 30, width: 30),
+            title: Text("Log Out", style: boldBlack.copyWith(fontSize: 18)),
+            onTap: () {
+              SafeLogout.logout().then((value) {
+                ProfileService.instance.clear();
+                if (!context.mounted) return;
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+                      (route) => false,
+                );
+              });
+            },
           ),
+          const RoleSwitch(),
         ],
       ),
     );
   }
 
   Widget _buildListTile(
-      BuildContext context, {
-        required String icon,
-        required String title,
-        required Widget page,
-      }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15),
-      child: Card(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: AppColors.blue),
-        ),
-        child: ListTile(
-          leading: SizedBox(
-            height: 30,
-            width: 30,
-            child: Image.asset(icon, cacheWidth: 30, cacheHeight: 30),
-          ),
-          title: Text(title, style: boldBlack.copyWith(fontSize: 18)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 15),
-          onTap: () {
-            Navigator.pop(context);
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => page),
-            );
-          },
-        ),
+      BuildContext context, String icon, String title, Widget page) {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.blue),
+      ),
+      child: ListTile(
+        leading: Image.asset(icon, height: 30, width: 30),
+        title: Text(title, style: boldBlack.copyWith(fontSize: 18)),
+        onTap: () {
+          Navigator.pop(context);
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => page),
+          );
+        },
       ),
     );
   }

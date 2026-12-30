@@ -14,6 +14,8 @@ class UserProfile {
   final String mobile;
   final String userType;
   final String image;
+  final String employeeName;
+  final String parentName;
 
   const UserProfile({
     this.userId = '',
@@ -23,6 +25,8 @@ class UserProfile {
     this.mobile = '',
     this.userType = '',
     this.image = '',
+    this.employeeName = '',
+    this.parentName = '',
   });
 
   static String _clean(dynamic v) {
@@ -38,11 +42,20 @@ class UserProfile {
     mobile: _clean(j['mobileno']),
     userType: _clean(j['userType']),
     image: _clean(j['image']),
+    employeeName: _clean(j['employeeName']),
+    parentName: _clean(j['parentName']),
+
   );
 
   String get displayName {
-    if (username.isNotEmpty) return username;
-    return '$firstName $lastName'.trim();
+    final type = userType.trim().toLowerCase();
+    final name = type == 'employee'
+        ? employeeName
+        : type == 'parent'
+        ? parentName
+        : '';
+
+    return name.trim().isNotEmpty ? name.trim() : (username ?? '').trim();
   }
 }
 
@@ -51,22 +64,35 @@ class ProfileService extends ChangeNotifier {
   static final ProfileService instance = ProfileService._();
 
   UserProfile? profile;
-
   String profileRole = '';
-
   bool isLoading = false;
-  int _requestId = 0;
+  int imageVersion = 0;
 
+  int _session = 0;
+  Future<UserProfile?>? _running;
+
+  /// Logout / user switch par call karein
   void clear() {
-    _requestId++;
+    _session++;
+    _running = null;
     profile = null;
     profileRole = '';
     isLoading = false;
     notifyListeners();
   }
 
-  Future<UserProfile?> fetch() async {
-    final myRequest = ++_requestId;
+  /// Ek time par ek hi request chalegi
+  Future<UserProfile?> fetch() {
+    if (_running != null) return _running!;
+    final future = _load(_session);
+    _running = future;
+    future.whenComplete(() {
+      if (identical(_running, future)) _running = null;
+    });
+    return future;
+  }
+
+  Future<UserProfile?> _load(int session) async {
     isLoading = true;
     notifyListeners();
 
@@ -78,14 +104,19 @@ class ProfileService extends ChangeNotifier {
       final userId = await prefs.getStringValue('userId') ?? '';
       final token = await prefs.getStringValue('token') ?? '';
       role = (await prefs.getStringValue('userType') ?? '').toLowerCase();
-      final isParent = role == 'parent';
+      final studentId = role == 'parent'
+          ? (await prefs.getStringValue('studentId') ?? '')
+          : '';
 
-      debugPrint("getProfile token : $token");
-      final studentId =
-      isParent ? (await prefs.getStringValue('studentId') ?? '') : '';
+      if (userId.isEmpty || role.isEmpty) {
+        throw Exception('userId/userType missing');
+      }
 
-      if (userId.isEmpty) throw Exception('userId missing');
-      if (role.isEmpty) throw Exception('userType missing');
+      // Dusre user ka purana data na dikhe
+      if (profile != null &&
+          (profile!.userId != userId || profileRole != role)) {
+        profile = null;
+      }
 
       final baseUri = Uri.parse('${ApiUrls.baseUrl}${ApiUrls.getProfile}');
       final uri = baseUri.replace(queryParameters: {
@@ -95,51 +126,58 @@ class ProfileService extends ChangeNotifier {
         if (studentId.isNotEmpty) 'studentId': studentId,
       });
 
-      final req = http.Request('GET', uri)
-        ..headers.addAll({
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': 'Bearer $token',
-          if (studentId.isNotEmpty) 'X-Student-Id': studentId,
-        })
-        ..body = jsonEncode({
-          'userId': userId,
-          'userType': role,
-          if (studentId.isNotEmpty) 'studentId': studentId,
-        });
+      // Fail hone par total 3 attempts
+      for (int i = 0; i < 3 && result == null && session == _session; i++) {
+        if (i > 0) await Future.delayed(const Duration(seconds: 1));
+        try {
+          // Request aapke original code jaisi (body ke saath)
+          final req = http.Request('GET', uri)
+            ..headers.addAll({
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+              if (studentId.isNotEmpty) 'X-Student-Id': studentId,
+            })
+            ..body = jsonEncode({
+              'userId': userId,
+              'userType': role,
+              if (studentId.isNotEmpty) 'studentId': studentId,
+            });
 
-      final streamed = await req.send().timeout(const Duration(seconds: 20));
-      final res = await http.Response.fromStream(streamed);
-      debugPrint('getProfile res : ${res.statusCode} ${res.body}');
-      debugPrint('getProfile params : userId - $userId, userType - $role');
+          final streamed =
+          await req.send().timeout(const Duration(seconds: 20));
+          final res = await http.Response.fromStream(streamed);
 
-      if (res.statusCode == 200) {
-        final body = jsonDecode(res.body);
-        if (body is Map && body['status'] == true && body['data'] is Map) {
-          final parsed =
-          UserProfile.fromJson(Map<String, dynamic>.from(body['data']));
+          debugPrint('getProfile res : ${res.statusCode} ${res.body}');
+          debugPrint('getProfile params : userId - $userId, userType - $role');
 
-          if (parsed.userType.toLowerCase() == role) {
-            result = parsed;
-          } else {
-            log('Role mismatch: expected $role, got ${parsed.userType}',
-                name: 'ProfileService');
+          if (res.statusCode == 200) {
+            final body = jsonDecode(res.body);
+            if (body is Map && body['status'] == true && body['data'] is Map) {
+              final parsed = UserProfile.fromJson(
+                  Map<String, dynamic>.from(body['data']));
+              if (parsed.userType.toLowerCase() == role) {
+                result = parsed;
+              } else {
+                log('Role mismatch: expected $role, got ${parsed.userType}',
+                    name: 'ProfileService');
+              }
+            }
           }
+        } catch (e) {
+          log('getProfile error: $e', name: 'ProfileService');
         }
       }
-    } catch (e, st) {
+    } catch (e) {
       log('getProfile error: $e', name: 'ProfileService');
-      log(st.toString(), name: 'ProfileService stack');
     }
 
-    if (myRequest != _requestId) return null;
+    if (session != _session) return null; // beech me logout hua
 
     if (result != null) {
       profile = result;
       profileRole = role;
-    } else {
-      profile = null;
-      profileRole = '';
+      imageVersion++;
     }
     isLoading = false;
     notifyListeners();

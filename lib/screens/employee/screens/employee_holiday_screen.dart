@@ -11,12 +11,14 @@ import 'package:school_nx_pro/utils/CustomText.dart';
 
 class HolidayItem {
   final int holidayId;
+  final int holidayDetailId;
   final String holidayName;
   final String holidayForMonthDate;
   final String holidayOn;
 
   HolidayItem({
     required this.holidayId,
+    required this.holidayDetailId,
     required this.holidayName,
     required this.holidayForMonthDate,
     required this.holidayOn,
@@ -25,6 +27,7 @@ class HolidayItem {
   factory HolidayItem.fromJson(Map<String, dynamic> json) {
     return HolidayItem(
       holidayId: json['Holiday_ID'] ?? json['holiday_ID'] ?? json['holidayId'] ?? 0,
+      holidayDetailId: json['Holiday_Detail_ID'] ?? json['Holiday_Detail_ID'] ?? json['Holiday_Detail_ID'] ?? 0,
       holidayName: json['HolidayName'] ?? json['holidayName'] ?? json['reason'] ?? '',
       holidayForMonthDate: json['HolidayForMonthDate'] ?? json['holidayForMonthDate'] ?? '',
       holidayOn: json['Holiday_On'] ?? json['holiday_On'] ?? json['holidayOn'] ?? '',
@@ -119,7 +122,7 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
               "11460";
 
       final url = Uri.parse(
-        "${ApiUrls.baseUrl}holiday/create-holiday",
+        "${ApiUrls.baseUrl}${ApiUrls.createHoliday}",
       );
 
       // final holidayDate = date.toUtc().toIso8601String();
@@ -214,16 +217,15 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
       final token =
           await MySharedPreferences.instance.getStringValue("token") ?? "";
 
-      final employeeId =
-          await MySharedPreferences.instance.getStringValue("employeeId") ??
-              "70095";
+      // final employeeId =
+      //     await MySharedPreferences.instance.getStringValue("employeeId") ??
+      //         "70095";
 
-      final courseId =
-          await MySharedPreferences.instance.getStringValue("courseId") ??
-              "11460";
+      String? employeeId =
+      await MySharedPreferences.instance.getStringValue("employeeID") ?? "70095";
 
       final url = Uri.parse(
-        "${ApiUrls.baseUrl}holiday/create-holiday",
+        "${ApiUrls.baseUrl}${ApiUrls.updateHoliday}",
       );
 
       // final holidayDate = selectedDate.toUtc().toIso8601String();
@@ -240,21 +242,17 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
       // TEXT FIELDS ONLY
       request.fields["InstituteId"] = instituteId;
       request.fields["EmployeeId"] = employeeId;
-      request.fields["CourseId"] = courseId;
       request.fields["HolidayDate"] = holidayDate;
       request.fields["Reason"] = trimmedReason;
-      request.fields["HolidayForMonthDate"] = holidayDate;
-      request.fields["HolidayId"] = holiday.holidayId.toString();
+      request.fields["HolidayDetailId"] = holiday.holidayDetailId.toString();
 
       debugPrint("========== UPDATE HOLIDAY ==========");
       debugPrint("URL: $url");
       debugPrint("InstituteId: $instituteId");
-      debugPrint("HolidayId: ${holiday.holidayId}");
+      debugPrint("HolidayDetailId: ${holiday.holidayDetailId}");
       debugPrint("EmployeeId: $employeeId");
-      debugPrint("CourseId: $courseId");
       debugPrint("HolidayDate: $holidayDate");
       debugPrint("Reason: $trimmedReason");
-      debugPrint("HolidayForMonthDate: $holidayDate");
 
       final streamedResponse = await request.send();
 
@@ -404,7 +402,6 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
   void showUpdateHolidayDialog(HolidayItem holiday) {
     final changeReasonCtrl = TextEditingController(text: holiday.holidayName);
 
-    // Current holiday date ko parse karke pre-select karo
     DateTime selectedDate;
     try {
       selectedDate = DateTime.parse(holiday.holidayOn);
@@ -430,7 +427,6 @@ class _EmployeeHolidayScreenState extends State<EmployeeHolidayScreen> {
                 autofocus: true,
               ),
               const SizedBox(height: 16),
-              // Date selection button - current date already selected
               ElevatedButton(
                 onPressed: isUpdating
                     ? null

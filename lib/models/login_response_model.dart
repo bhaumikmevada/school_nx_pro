@@ -1,14 +1,4 @@
-/// Models for the new Login API response.
-///
-/// Sample response handled by this model:
-/// {
-///   "success": true,
-///   "message": "Login Successful",
-///   "token": "...",
-///   "user": { "mobile_no": "...", "User_ID": "...", "User_Owner": "...", "database": "..." },
-///   "user_details": { "Institute_ID": "...", "Institute_Name": "...", "User_Type": "Employee", ... },
-///   "user_master": null
-/// }
+
 class LoginResponseModel {
   final bool success;
   final String message;

@@ -341,6 +341,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     ProfileService.instance.clear();
 
+    await ProfileService.instance.fetch();
+
     if (!mounted) return;
     _showMessage('Profile updated successfully');
     Navigator.pop(context, {

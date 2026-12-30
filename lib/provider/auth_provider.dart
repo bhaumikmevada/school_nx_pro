@@ -5,6 +5,7 @@ import 'package:school_nx_pro/components/scaffold_message.dart';
 import 'package:school_nx_pro/repository/account_repo.dart';
 import 'package:school_nx_pro/repository/auth_repo.dart';
 import 'package:school_nx_pro/screens/admin/admin_screens/admin_dashboard.dart';
+import 'package:school_nx_pro/screens/auth/login_screen.dart';
 import 'package:school_nx_pro/screens/common_screens/profile_service.dart';
 import 'package:school_nx_pro/utils/my_sharepreferences.dart';
 import '../screens/auth/select_institute_screen.dart';
@@ -35,6 +36,11 @@ class AuthProvider extends ChangeNotifier {
   List<String> _availableRoles = [];
   Map<String, dynamic> defaultSelection = {};
 
+  /// App khulte hi saved roles load honge (switch isi se dikhegi)
+  AuthProvider() {
+    getToken();
+  }
+
   bool userCheck(String user) => user == userId;
   bool isParent() => userType.toLowerCase() == 'parent';
   bool isEmployee() => userType.toLowerCase() == 'employee';
@@ -43,7 +49,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> getToken() async {
     final prefs = MySharedPreferences.instance;
     final token = await prefs.getStringValue('token');
-    loggedIn = token != null;
+    loggedIn = token != null && token.isNotEmpty;
     userType = await prefs.getStringValue('userType') ?? userType;
     userId = await prefs.getStringValue('userId') ?? userId;
 
@@ -64,6 +70,44 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// App restart par last selected role wali side kholta hai
+  Future<void> openSavedRole(BuildContext context) async {
+    final navigator = Navigator.of(context);
+
+    await getToken();
+    final loginData = await _readLoginData();
+
+    Widget screen = const LoginScreen();
+
+    if (loggedIn) {
+      if (isEmployee() && hasEmployeeRole) {
+        screen = SelectInstituteScreen(
+          institutes: instituteNames,
+          children: children,
+          loginData: loginData,
+        );
+      } else if (isParent() && hasParentRole) {
+        screen = SelectStudentScreen(children: children, loginData: loginData);
+      } else if (_availableRoles.contains('admin')) {
+        screen = const AdminDashboard();
+      }
+    }
+
+    if (!navigator.mounted) return;
+    navigator.pushReplacement(MaterialPageRoute(builder: (_) => screen));
+  }
+
+  Future<Map<String, dynamic>> _readLoginData() async {
+    final saved = await MySharedPreferences.instance
+        .getStringValue('loginRequestData');
+    if (saved == null || saved.isEmpty) return {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode(saved));
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<List<dynamic>> _readList(String key) async {
     final saved = await MySharedPreferences.instance.getStringValue(key);
     if (saved == null || saved.isEmpty) return [];
@@ -74,7 +118,6 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Ek role ka data parse karta hai (login aur switch dono use karte hain)
   Future<void> _applyRoleData(Map<String, dynamic> raw) async {
     final prefs = MySharedPreferences.instance;
     final role = (raw['userType'] ?? '').toString().toLowerCase();
@@ -88,7 +131,8 @@ class AuthProvider extends ChangeNotifier {
         // Parent ke liye userId = parentId
         _parentUserId = raw['parentId']?.toString() ?? _parentUserId;
 
-        userData['parentName'] = raw['parentName'] ?? userData['parentName'] ?? '';
+        userData['parentName'] =
+            raw['parentName'] ?? userData['parentName'] ?? '';
         userData['parentMobile'] =
             raw['parentMobile'] ?? userData['parentMobile'] ?? '';
 
@@ -116,7 +160,6 @@ class AuthProvider extends ChangeNotifier {
           _availableRoles.add('employee');
         }
 
-        // Employee ke liye userId = employeeManualId (employeeTypeId nahi)
         _employeeUserId =
             raw['employeeManualId']?.toString() ?? _employeeUserId;
 
@@ -197,6 +240,8 @@ class AuthProvider extends ChangeNotifier {
     _parentUserId = null;
     _employeeUserId = null;
     _availableRoles = [];
+    userType = '';
+    userId = '';
     children = [];
     institutes = [];
     instituteNames = [];
@@ -207,7 +252,7 @@ class AuthProvider extends ChangeNotifier {
       if (raw is Map<String, dynamic>) await _applyRoleData(raw);
     }
 
-    // Default role: Parent first
+    // Default role (sirf login par): Parent first
     if (_hasParentRole) {
       userType = 'parent';
       userId = _parentUserId ?? '';
@@ -274,11 +319,12 @@ class AuthProvider extends ChangeNotifier {
           return;
         }
 
-        await _saveUserData(normalized);
-        await getToken();
-
+        // loginRequestData pehle save, taaki restart par mil sake
         await MySharedPreferences.instance
             .setStringValue('loginRequestData', jsonEncode(data));
+
+        await _saveUserData(normalized);
+        await getToken();
 
         defaultSelection = {};
         final rawDefault = response['defaultSelection'];
@@ -355,7 +401,6 @@ class AuthProvider extends ChangeNotifier {
     if (role == 'parent' && !_hasParentRole) return false;
     if (role == 'employee' && !_hasEmployeeRole) return false;
 
-    // await se pehle le lo, drawer band ho jaye to bhi navigation chalega
     final navigator = Navigator.of(context);
 
     _isSwitching = true;
@@ -367,7 +412,6 @@ class AuthProvider extends ChangeNotifier {
 
       final token = response['token']?.toString() ?? '';
       final data = response['data'];
-      // Switch me "data" object aata hai, login me list
       final raw = data is List ? (data.isEmpty ? null : data.first) : data;
 
       if (response['success'] != true || token.isEmpty || raw is! Map) {
@@ -387,16 +431,9 @@ class AuthProvider extends ChangeNotifier {
 
       userType = role;
       userId = (role == 'parent' ? _parentUserId : _employeeUserId) ?? '';
-      await _persistState();
+      await _persistState(); // last selected role yahin save hota hai
 
-      final loginStr = await MySharedPreferences.instance
-          .getStringValue('loginRequestData');
-      Map<String, dynamic> loginData = {};
-      if (loginStr != null) {
-        try {
-          loginData = Map<String, dynamic>.from(jsonDecode(loginStr));
-        } catch (_) {}
-      }
+      final loginData = await _readLoginData();
 
       if (!navigator.mounted) return true;
 

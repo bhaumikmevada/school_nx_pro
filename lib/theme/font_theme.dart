@@ -8,7 +8,7 @@ TextStyle boldWhite = const TextStyle(
 );
 
 TextStyle boldBlack = const TextStyle(
-  fontSize: 20,
+  fontSize: 18.0,
   fontWeight: FontWeight.w700,
   color: Colors.black,
   fontFamily: 'Montserrat',

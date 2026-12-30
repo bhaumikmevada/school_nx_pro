@@ -14,203 +14,131 @@ import 'package:school_nx_pro/theme/font_theme.dart';
 import 'package:school_nx_pro/utils/enum.dart';
 import 'package:school_nx_pro/utils/safe_logout.dart';
 import '../../../repository/role_switch.dart';
+import '../../common_screens/profile_service.dart';
 import '../screens/parent_homework_screen.dart';
 
-class ParentDrawer extends StatefulWidget {
+class ParentDrawer extends StatelessWidget {
   final String studentId;
   final List<dynamic> children;
 
   const ParentDrawer({super.key, required this.studentId, required this.children});
 
-  @override
-  State<ParentDrawer> createState() => _ParentDrawerState();
-}
-
-class _ParentDrawerState extends State<ParentDrawer> {
-  // Cache the matching child to avoid repeated lookups
-  Map<String, dynamic>? _cachedMatchingChild;
-  String? _cachedStudentId;
-  int? _cachedChildrenLength;
-
-  // Get matching child (cached for performance)
-  Map<String, dynamic>? _getMatchingChild() {
-    // Only recalculate if studentId or children list changed
-    final childrenLength = widget.children.length;
-    if (_cachedStudentId != widget.studentId ||
-        _cachedMatchingChild == null ||
-        _cachedChildrenLength != childrenLength) {
-      try {
-        _cachedMatchingChild = widget.children.firstWhere(
-              (child) => child["studentId"]?.toString() == widget.studentId.toString(),
-          orElse: () => <String, dynamic>{},
-        );
-        _cachedStudentId = widget.studentId;
-        _cachedChildrenLength = childrenLength;
-
-        // If empty map, set to null
-        if (_cachedMatchingChild != null && _cachedMatchingChild!.isEmpty) {
-          _cachedMatchingChild = null;
-        }
-      } catch (e) {
-        _cachedMatchingChild = null;
+  Map<String, dynamic>? _matchingChild() {
+    for (final child in children) {
+      if (child is Map && child["studentId"]?.toString() == studentId) {
+        return Map<String, dynamic>.from(child);
       }
     }
-    return _cachedMatchingChild;
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    // Use cached values for instant rendering
-    final matchingChild = _getMatchingChild();
-    final studentName = matchingChild?["studentName"]?.toString() ?? "N/A";
-    final financialYear = matchingChild?["yearOfAdmission"]?.toString() ?? "N/A";
-
-    // Format date once
+    final child = _matchingChild();
+    final studentName = child?["studentName"]?.toString() ?? "N/A";
+    final financialYear = child?["yearOfAdmission"]?.toString() ?? "N/A";
     final formattedDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
 
     return Drawer(
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.zero,
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
       child: ListView(
         padding: EdgeInsets.zero,
         children: <Widget>[
-          SizedBox(
-            height: MediaQuery.of(context).size.height / 4.5,
-            child: DrawerHeader(
-              decoration: const BoxDecoration(
-                color: AppColors.blue,
-              ),
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(
-                  children: [
-                    // School Name with Academic Year
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(studentName, style: boldWhite),
-                        const SizedBox(width: 7),
-                        Text("[$financialYear]", style: normalWhite),
-                      ],
-                    ),
-                    const SizedBox(height: 15),
-                    // Today's Date
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          "Today's Date : ",
-                          style:
-                          normalWhite.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(formattedDate, style: normalWhite),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    // Fin. Year
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          "Fin. Year : ",
-                          style:
-                          normalWhite.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(financialYear, style: normalWhite),
-                      ],
-                    ),
-                  ],
-                ),
+          DrawerHeader(
+            decoration: const BoxDecoration(color: AppColors.blue),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ListenableBuilder(
+                    listenable: ProfileService.instance,
+                    builder: (context, _) {
+                      final api =
+                          ProfileService.instance.profile?.displayName ?? '';
+                      return Text(
+                        "${api.isNotEmpty ? api : studentName} [$financialYear]",
+                        style: boldWhite,
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 15),
+                  Text("Today's Date : $formattedDate", style: normalWhite),
+                  const SizedBox(height: 10),
+                  Text("Fin. Year : $financialYear", style: normalWhite),
+                ],
               ),
             ),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.oldReceipt,
-            title: "Old Receipts",
-            page: ParentOldReceiptsScreen(
-              studentId: widget.studentId,
+            AppIcons.oldReceipt,
+            "Old Receipts",
+            ParentOldReceiptsScreen(
+              studentId: studentId,
               studentName: studentName,
-              studentPhone: matchingChild?["phone"]?.toString() ?? "N/A",
-              studentEmail: matchingChild?["email"]?.toString() ?? "N/A",
+              studentPhone: child?["phone"]?.toString() ?? "N/A",
+              studentEmail: child?["email"]?.toString() ?? "N/A",
               financialYear: financialYear,
             ),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.attendance,
-            title: "Attendance",
-            page: AttendanceScreen(
-                userType: UserType.parent, studentId: widget.studentId),
+            AppIcons.attendance,
+            "Attendance",
+            AttendanceScreen(userType: UserType.parent, studentId: studentId),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.schoolCircular,
-            title: "Events",
-            page: const EventScreen(userType: UserType.parent),
+            AppIcons.schoolCircular,
+            "Events",
+            const EventScreen(userType: UserType.parent),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.holidays,
-            title: "Holidays",
-            page: HolidaysScreen(
-              userType: UserType.parent,
-              studentId: widget.studentId,
-            ),
+            AppIcons.holidays,
+            "Holidays",
+            HolidaysScreen(userType: UserType.parent, studentId: studentId),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.gallery,
-            title: "Gallery",
-            page: const ParentGalleryScreen(),
+            AppIcons.gallery,
+            "Gallery",
+            const ParentGalleryScreen(),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.homeWork,
-            title: "Home Work",
-            page: ParentHomeworkScreen(
-                userType: UserType.parent, studentId: widget.studentId),
+            AppIcons.homeWork,
+            "Home Work",
+            ParentHomeworkScreen(
+                userType: UserType.parent, studentId: studentId),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.result,
-            title: "Result",
-            page: const ParentResultScreen(),
+            AppIcons.result,
+            "Result",
+            const ParentResultScreen(),
           ),
           _buildListTile(
             context,
-            icon: AppIcons.rules,
-            title: "Rules & Regulations",
-            page: const RulesRegulationScreen(),
+            AppIcons.rules,
+            "Rules & Regulations",
+            const RulesRegulationScreen(),
           ),
-          SizedBox(height: MediaQuery.of(context).size.height / 25),
-          GestureDetector(
+          const SizedBox(height: 25),
+          ListTile(
+            leading: Image.asset(AppIcons.logout, height: 30, width: 30),
+            title: Text("Log Out", style: boldBlack.copyWith(fontSize: 18)),
             onTap: () {
               SafeLogout.logout().then((value) {
+                ProfileService.instance.clear();
                 if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,
-                  MaterialPageRoute(
-                    builder: (context) => const LoginScreen(),
-                  ),
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
                       (route) => false,
                 );
               });
             },
-            child: ListTile(
-              leading: SizedBox(
-                height: 30,
-                width: 30,
-                child: Image.asset(AppIcons.logout),
-              ),
-              title: Text(
-                "Log Out",
-                style: boldBlack.copyWith(fontSize: 18),
-              ),
-            ),
           ),
           const RoleSwitch(),
           const SizedBox(height: 30),
@@ -220,36 +148,24 @@ class _ParentDrawerState extends State<ParentDrawer> {
   }
 
   Widget _buildListTile(
-      BuildContext context, {
-        required String icon,
-        required String title,
-        required Widget page,
-      }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15),
-      child: Card(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: AppColors.blue),
-        ),
-        child: ListTile(
-          leading: SizedBox(
-            height: 30,
-            width: 30,
-            child: Image.asset(icon, cacheWidth: 30, cacheHeight: 30),
-          ),
-          title: Text(title, style: boldBlack.copyWith(fontSize: 18)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 15),
-          onTap: () {
-            Navigator.pop(context);
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => page),
-            );
-          },
-        ),
+      BuildContext context, String icon, String title, Widget page) {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.blue),
+      ),
+      child: ListTile(
+        leading: Image.asset(icon, height: 30, width: 30),
+        title: Text(title, style: boldBlack.copyWith(fontSize: 18)),
+        onTap: () {
+          Navigator.pop(context);
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => page),
+          );
+        },
       ),
     );
   }

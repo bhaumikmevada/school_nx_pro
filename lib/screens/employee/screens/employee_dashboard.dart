@@ -40,7 +40,6 @@ class EmployeeDashboard extends StatefulWidget {
 class _EmployeeDashboardState extends State<EmployeeDashboard> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  bool _isLoaded = false;
   bool _isFetching = false;
   bool _isFirstFocus = true;
 
@@ -51,10 +50,13 @@ class _EmployeeDashboardState extends State<EmployeeDashboard> {
   }
 
   Future<void> _loadDashboard() async {
-    if (!mounted || _isFetching) return;
-    _isFetching = true;
+    if (!mounted) return;
 
+    // Har baar latest profile (duplicate call service khud rokti hai)
     ProfileService.instance.fetch();
+
+    if (_isFetching) return;
+    _isFetching = true;
 
     final provider = context.read<EmployeeDashboardProvider>();
 
@@ -62,7 +64,6 @@ class _EmployeeDashboardState extends State<EmployeeDashboard> {
       try {
         await provider.getEmployeeDashboard();
         if (!mounted) break;
-        setState(() => _isLoaded = true);
         if ((provider.info?.employeeName ?? '').trim().isNotEmpty) break;
       } catch (e) {
         debugPrint("Dashboard error: $e");
@@ -72,12 +73,10 @@ class _EmployeeDashboardState extends State<EmployeeDashboard> {
     _isFetching = false;
   }
 
-  String _getName(EmployeeDashboardProvider dash) {
-    if (!_isLoaded || dash.isLoading) return '';
-
-    final String name = (dash.info?.employeeName ?? '').trim();
-    debugPrint("API employeeName: '$name'");
-    return name.toLowerCase() == 'string' ? '' : name;
+  /// Profile API ki value, na mile to fallback
+  String _pick(String? api, dynamic fallback) {
+    if (api != null && api.trim().isNotEmpty) return api.trim();
+    return fallback?.toString() ?? 'N/A';
   }
 
   @override
@@ -88,7 +87,6 @@ class _EmployeeDashboardState extends State<EmployeeDashboard> {
           _isFirstFocus = false;
           return;
         }
-        ProfileService.instance.fetch();
         _loadDashboard();
       },
       child: Scaffold(
@@ -103,107 +101,75 @@ class _EmployeeDashboardState extends State<EmployeeDashboard> {
           children: widget.children,
           institutes: widget.institutes,
         ),
-        // ProfileService badalte hi (name/image) ye body rebuild hogi
         body: ListenableBuilder(
           listenable: ProfileService.instance,
           builder: (context, _) {
             return Consumer<EmployeeDashboardProvider>(
               builder: (context, dash, _) {
-                // Pehle getProfile API ka naam, na ho to saved employeeName
-                final String profileName =
-                    ProfileService.instance.profile?.displayName ?? '';
-                final String employeeName = profileName.isNotEmpty
-                    ? profileName
-                    : PreferenceUtils.getString("employeeName");
-                debugPrint("dashboard employeeName : $employeeName");
+                final employeeName = _pick(
+                  ProfileService.instance.profile?.displayName,
+                  PreferenceUtils.getString("employeeName"),
+                );
 
                 return Stack(
                   children: [
-                    // ---------- Main content ----------
                     SingleChildScrollView(
-                      child: Container(
-                        margin: const EdgeInsets.all(20),
-                        child: Column(
-                          children: [
-                            // ---------- Profile row ----------
-                            Padding(
-                              padding:
-                              const EdgeInsets.symmetric(horizontal: 20),
-                              child: GestureDetector(
-                                onTap: () => _openProfile(employeeName),
-                                child: Row(
-                                  children: [
-                                    // getProfile API ki image (null par default)
-                                    const ProfileAvatar(size: 70),
-                                    const SizedBox(width: 25),
-                                    Expanded(
-                                      child: Text(
-                                        employeeName,
-                                        style:
-                                        boldBlack.copyWith(fontSize: 23),
-                                      ),
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: GestureDetector(
+                              onTap: () => _openProfile(employeeName),
+                              child: Row(
+                                children: [
+                                  const ProfileAvatar(size: 70),
+                                  const SizedBox(width: 25),
+                                  Expanded(
+                                    child: Text(
+                                      employeeName,
+                                      style: boldBlack.copyWith(fontSize: 23),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 20),
-
-                            // ---------- Row 1: Homework + Events ----------
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildMenuCard(
-                                    icon: AppIcons.homeWork,
-                                    title: menuHomeWork,
-                                    onTap: () => _open(
-                                      HomeworkScreen(userType: UserType.parent),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 20),
-                                Expanded(
-                                  child: _buildMenuCard(
-                                    icon: AppIcons.schoolCircular,
-                                    title: menuEvent,
-                                    onTap: () => _open(
-                                      EmployeeEventScreen(
-                                          userType: UserType.parent),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 20),
-
-                            // ---------- Row 2: Gallery + Holiday ----------
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildMenuCard(
-                                    icon: AppIcons.gallery,
-                                    title: menuGallery,
-                                    onTap: () => _open(EmployeeGalleryScreen()),
-                                  ),
-                                ),
-                                const SizedBox(width: 20),
-                                Expanded(
-                                  child: _buildMenuCard(
-                                    icon: AppIcons.result,
-                                    title: menuHoliday,
-                                    onTap: () => _open(
-                                      EmployeeHolidayScreen(
-                                          userType: UserType.parent),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              _buildMenuCard(
+                                AppIcons.homeWork,
+                                menuHomeWork,
+                                HomeworkScreen(userType: UserType.parent),
+                              ),
+                              const SizedBox(width: 20),
+                              _buildMenuCard(
+                                AppIcons.schoolCircular,
+                                menuEvent,
+                                EmployeeEventScreen(userType: UserType.parent),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              _buildMenuCard(
+                                AppIcons.gallery,
+                                menuGallery,
+                                EmployeeGalleryScreen(),
+                              ),
+                              const SizedBox(width: 20),
+                              _buildMenuCard(
+                                AppIcons.result,
+                                menuHoliday,
+                                EmployeeHolidayScreen(userType: UserType.parent),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-
                     if (dash.isLoading)
                       const Positioned.fill(
                         child: Center(child: CircularProgressIndicator()),
@@ -219,68 +185,55 @@ class _EmployeeDashboardState extends State<EmployeeDashboard> {
   }
 
   void _openProfile(String employeeName) {
-    if (employeeName.isEmpty) return;
-    debugPrint("loginData employee : ${widget.loginData}");
+    final profile = ProfileService.instance.profile;
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => ProfileScreen(
           userType: UserType.employee,
           name: employeeName,
-          firstName: widget.loginData['firstName'] ?? 'N/A',
-          lastName: widget.loginData['lastName'] ?? 'N/A',
-          mobile: widget.loginData['mobileNo'] ?? "+91",
+          firstName: _pick(profile?.firstName, widget.loginData['firstName']),
+          lastName: _pick(profile?.lastName, widget.loginData['lastName']),
+          mobile: _pick(profile?.mobile, widget.loginData['mobileNo']),
           type: "Employee",
         ),
       ),
-    ).then((_) => _loadDashboard());
-  }
-
-  // Navigation helper
-  void _open(Widget page) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => page),
     );
+    // Back aane par FocusDetector reload karta hai
   }
 
-  Widget _buildMenuCard({
-    required String icon,
-    required String title,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(25),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          color: Colors.white,
-          border: Border.all(color: AppColors.colorDADADA, width: 1),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 4,
-              offset: Offset(0, 3),
-            ),
-          ],
+  Widget _buildMenuCard(String icon, String title, Widget page) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => page),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Image.asset(
-              icon,
-              height: 30,
-              width: 30,
-              color: AppColors.blue,
-            ),
-            const SizedBox(height: 5),
-            CustomText.TextMedium(
-              title,
-              fontSize: 14.0,
-              color: AppColors.blackColor,
-            ),
-          ],
+        child: Container(
+          padding: const EdgeInsets.all(25),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            color: Colors.white,
+            border: Border.all(color: AppColors.colorDADADA, width: 1),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 4,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              Image.asset(icon, height: 30, width: 30, color: AppColors.blue),
+              const SizedBox(height: 5),
+              CustomText.TextMedium(
+                title,
+                fontSize: 14.0,
+                color: AppColors.blackColor,
+              ),
+            ],
+          ),
         ),
       ),
     );
